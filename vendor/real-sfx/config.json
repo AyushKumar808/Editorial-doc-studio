@@ -1,0 +1,15 @@
+{
+  "libraries": [
+    {
+      "name": "doc_sfx",
+      "path": "C:/Users/pande/OneDrive/Desktop/Ai video tool/GITHUB/explainer-video/skills/editorial-doc-studio/library/sfx",
+      "tier": "main"
+    }
+  ],
+  "uisfx": {
+    "path": "vendor/node_modules/uisfx",
+    "default_pack": "studio"
+  },
+  "skip_dir_names": ["_mister horse previews"],
+  "index_path": "library_index.json"
+}

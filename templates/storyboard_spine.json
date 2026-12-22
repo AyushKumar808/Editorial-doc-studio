@@ -1,0 +1,32 @@
+{
+  "title": "REPLACE WITH VIDEO TITLE",
+  "duration": 120.0,
+  "full_video_offset": 0.0,
+  "chapters": [
+    {
+      "chapter": "ch00",
+      "mode": "hook",
+      "start": 0.0,
+      "end": 60.0,
+      "full_video_offset": 0.0,
+      "label": "CH 00 · HOOK",
+      "opening_plate": "charcoal",
+      "closing_plate": "slate",
+      "hero_style": "fast_photo_montage + live_screenshot + paper_tear_wipe",
+      "bridge_out": "riser_1 at 58.3s -> whoosh_1 at 59.95s",
+      "note": "Set mode='hook' ONLY for the real 0:00-1:00 opening trailer! For standalone middle clips starting at 0.0s, set mode='body' and record real full_video_offset."
+    },
+    {
+      "chapter": "ch01",
+      "mode": "body",
+      "start": 60.0,
+      "end": 120.0,
+      "full_video_offset": 60.0,
+      "label": "CH 01 · CONTEXT",
+      "opening_plate": "slate",
+      "closing_plate": "paper",
+      "hero_style": "official_map + iso_bars + archival_split",
+      "bridge_in": "matches ch00 slate closing frame"
+    }
+  ]
+}

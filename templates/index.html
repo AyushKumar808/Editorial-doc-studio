@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>__TITLE__</title>
+</head>
+<body>
+<script type="module">
+  import { ExplainerStage } from "/skill/vendor/stage.js";
+  import {
+    PAL, FONT, loadImages, impactShake, drawCutFX, drawDocSubtitle,
+  } from "/skill/scripts/doc_engine.js";
+  import { CAPTIONS } from "./captions.js";
+  import { DURATION, CUT_TIMES, HIT_TIMES, CHAPTERS } from "./timeline_master.js";
+  import { drawCh0 } from "./chapters/ch00_intro.js";
+
+  const W = 1920, H = 1080;
+
+  // Topic-specific images & live proof screenshots ONLY (saved in ./assets/)
+  const ASSET_FILES = {
+    // example_photo: "./assets/example_photo.jpg",
+    // ss_proof: "./assets/ss_proof.png",
+  };
+
+  function chapterBug(st, t) {
+    if (t < 3.0 || t > DURATION - 4.0) return;
+    let label = "";
+    for (const [ts, name] of CHAPTERS) { if (t >= ts) label = name; }
+    if (!label) return;
+    const ctx = st.ctx;
+    ctx.save();
+    ctx.font = `700 14px ${FONT.mono}`;
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px";
+    const tw = Math.min(560, ctx.measureText(label).width);
+    const bw = Math.max(160, tw + 34);
+    const bx = W - bw - 42;
+    ctx.globalAlpha = 0.78;
+    ctx.fillStyle = "rgba(10,13,18,0.68)";
+    ctx.beginPath(); ctx.roundRect(bx, 28, bw, 34, 6); ctx.fill();
+    ctx.fillStyle = PAL.goldBright; ctx.fillRect(bx, 28, 5, 34);
+    ctx.restore();
+    st.drawText(label, bx + 18, 46, {
+      size: 14, weight: 700, family: FONT.mono, color: "#F8FAFC",
+      baseline: "middle", letterSpacing: 1.5, maxWidth: bw - 26, decorative: true,
+    });
+  }
+
+  const noCap = new URLSearchParams(location.search).get("nocap") === "1";
+  const IMG = Object.keys(ASSET_FILES).length ? await loadImages(ASSET_FILES) : {};
+
+  const stage = new ExplainerStage({
+    id: "__SLUG__",
+    title: "__TITLE__",
+    duration: DURATION,
+    fps: 24,
+    captions: CAPTIONS,
+    bg: "#0D0F14",
+  });
+
+  stage.start((t, st) => {
+    const ctx = st.ctx;
+    const [sx, sy] = impactShake(t, HIT_TIMES, 14);
+    ctx.save();
+    ctx.translate(sx, sy);
+
+    drawCh0(st, t, IMG, DURATION);
+
+    ctx.restore();
+    drawCutFX(ctx, t, CUT_TIMES, W, H);
+    chapterBug(st, t);
+    if (!noCap) drawDocSubtitle(st, t, CAPTIONS, { size: 28 });
+  });
+</script>
+</body>
+</html>

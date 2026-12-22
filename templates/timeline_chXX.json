@@ -1,0 +1,15 @@
+{
+  "chapter": "ch01",
+  "mode": "body",
+  "start": 60.0,
+  "end": 90.0,
+  "label": "CH 01 · CONTEXT",
+  "shots": [
+    { "t": 60.0, "end": 66.0, "kind": "map", "layout": "slate_map", "media_ids": [], "flash": true, "shake": false, "beats": [60.2, 63.0], "sfx": [{ "id": "whoosh_1", "gain": 0.36, "max_dur": 0.8 }] },
+    { "t": 66.0, "end": 72.5, "kind": "screenshot", "layout": "browser_spotlight", "media_ids": ["placeholder_ss_1"], "flash": false, "shake": false, "beats": [66.5, 69.2], "sfx": [{ "id": "paper_1", "gain": 0.40, "max_dur": 0.8 }] },
+    { "t": 72.5, "end": 78.0, "kind": "photo", "layout": "polaroid_right", "media_ids": ["placeholder_photo_1"], "flash": false, "shake": false, "beats": [72.8, 75.5], "sfx": [{ "id": "shutter_1", "gain": 0.42, "max_dur": 0.5 }] },
+    { "t": 78.0, "end": 84.0, "kind": "chart", "layout": "iso_bars", "media_ids": ["placeholder_photo_2"], "flash": false, "shake": true, "beats": [78.4, 81.2], "sfx": [{ "id": "impact_3", "gain": 0.44, "max_dur": 0.9 }] },
+    { "t": 84.0, "end": 90.0, "kind": "photo", "layout": "split_screen", "media_ids": ["placeholder_photo_3"], "flash": false, "shake": false, "beats": [84.4, 87.2], "sfx": [{ "id": "paper_2", "gain": 0.44, "max_dur": 0.8 }] }
+  ],
+  "bridge_sfx": []
+}

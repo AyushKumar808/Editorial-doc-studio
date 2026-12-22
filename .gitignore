@@ -1,0 +1,13 @@
+# Exclude projects folder completely
+projects/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment / OS
+.env
+.env.*
+.DS_Store
+Thumbs.db

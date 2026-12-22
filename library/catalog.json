@@ -1,0 +1,250 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-22",
+  "note": "Reusable local PC asset database for editorial-doc-studio. Store ONLY topic-independent reusable assets (BGM, SFX, animation helpers, maps). Do NOT store topic-specific photos or screenshots here — keep those inside projects/<slug>/assets/.",
+  "bgm": [
+    {
+      "id": "bgm_somber",
+      "file": "library/bgm/bgm_somber.mp3",
+      "title": "Anguish",
+      "artist": "Kevin MacLeod (incompetech.com)",
+      "duration_sec": 239.10,
+      "kb": 7474.0,
+      "mood": ["somber", "tragic", "serious", "human-cost", "dark-history"],
+      "energy": "low",
+      "gain_hint": 0.35,
+      "lowpass_hint": 6600,
+      "what_it_is": "Slow emotional somber orchestral/ambient documentary underscore.",
+      "when_to_use": "Prologue hooks with tragedy/mistakes, famine/crisis history, human cost chapters, reflective narration.",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://archive.org/details/abook-music-incompetech-cc-by-4.0",
+      "attribution": "\"Anguish\" Kevin MacLeod (incompetech.com) — Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)"
+    },
+    {
+      "id": "bgm_tension",
+      "file": "library/bgm/bgm_tension.mp3",
+      "title": "Crypto",
+      "artist": "Kevin MacLeod (incompetech.com)",
+      "duration_sec": 204.07,
+      "kb": 6379.4,
+      "mood": ["tension", "mystery", "suspense", "investigation", "bureaucracy", "crisis"],
+      "energy": "medium",
+      "gain_hint": 0.35,
+      "lowpass_hint": 6800,
+      "what_it_is": "Pulsing investigative tension bed with subtle rhythmic suspense.",
+      "when_to_use": "Economic crises, scandals, red tape/License Raj, debt buildup, secret operations, exposing myths.",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://archive.org/details/abook-music-incompetech-cc-by-4.0",
+      "attribution": "\"Crypto\" Kevin MacLeod (incompetech.com) — Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)"
+    },
+    {
+      "id": "bgm_rising",
+      "file": "library/bgm/bgm_rising.mp3",
+      "title": "Ascending the Vale",
+      "artist": "Kevin MacLeod (incompetech.com)",
+      "duration_sec": 247.64,
+      "kb": 7741.0,
+      "mood": ["rising", "hopeful", "reform", "growth", "data-reveal", "turnaround"],
+      "energy": "medium",
+      "gain_hint": 0.34,
+      "lowpass_hint": 7200,
+      "what_it_is": "Warm steadily building cinematic score with forward momentum.",
+      "when_to_use": "Turning points, reforms, boom/growth stories, modern city reveals, scoreboard data comparisons.",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://archive.org/details/abook-music-incompetech-cc-by-4.0",
+      "attribution": "\"Ascending the Vale\" Kevin MacLeod (incompetech.com) — Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)"
+    },
+    {
+      "id": "bgm_drive",
+      "file": "library/bgm/bgm_drive.mp3",
+      "title": "The Complex",
+      "artist": "Kevin MacLeod (incompetech.com)",
+      "duration_sec": 267.76,
+      "kb": 10461.3,
+      "mood": ["drive", "industrial", "momentum", "systems", "explainer", "fast"],
+      "energy": "high",
+      "gain_hint": 0.32,
+      "lowpass_hint": 6800,
+      "what_it_is": "Driving rhythmic percussive-electronic explainer score with crisp forward pace.",
+      "when_to_use": "Explaining complex systems, manufacturing scale, infrastructure speed, rapid stats/comparisons.",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://archive.org/details/abook-music-incompetech-cc-by-4.0",
+      "attribution": "\"The Complex\" Kevin MacLeod (incompetech.com) — Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)"
+    },
+    {
+      "id": "bgm_finale",
+      "file": "library/bgm/bgm_finale.mp3",
+      "title": "Reawakening",
+      "artist": "Kevin MacLeod (incompetech.com)",
+      "duration_sec": 214.07,
+      "kb": 8364.4,
+      "mood": ["finale", "inspiring", "conclusion", "future", "thoughtful"],
+      "energy": "medium-low",
+      "gain_hint": 0.38,
+      "lowpass_hint": 7500,
+      "what_it_is": "Reflective, hopeful cinematic finale music that resolves smoothly.",
+      "when_to_use": "Recap timelines, core thesis lessons, future outlook, closing question end cards.",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://archive.org/details/abook-music-incompetech-cc-by-4.0",
+      "attribution": "\"Reawakening\" Kevin MacLeod (incompetech.com) — Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)"
+    }
+  ],
+  "sfx": [
+    {
+      "id": "impact_1", "file": "library/sfx/impact_1.mp3", "duration_sec": 4.06, "kb": 113.2,
+      "tags": ["impact", "boom", "slam", "hit", "stamp"], "gain_hint": 0.44, "max_dur_hint": 0.9,
+      "what_it_is": "Punchy deep cinematic thud / mid-heavy impact hit.",
+      "when_to_use": "Headline slams, stamp drops (PENDING / 80 APPROVALS), key number pops, year reveals.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "impact_2", "file": "library/sfx/impact_2.mp3", "duration_sec": 7.93, "kb": 220.2,
+      "tags": ["impact", "sub", "deep", "trailer", "dramatic"], "gain_hint": 0.46, "max_dur_hint": 1.4,
+      "what_it_is": "Deep resonant trailer boom with dramatic tail.",
+      "when_to_use": "Opening frame 0.00s, chapter titles, major tragedy/crisis reveals, closing thesis drop.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "impact_3", "file": "library/sfx/impact_3.mp3", "duration_sec": 4.87, "kb": 150.8,
+      "tags": ["impact", "hard-slam", "stamp", "verdict"], "gain_hint": 0.52, "max_dur_hint": 1.0,
+      "what_it_is": "Hard crisp verdict slam / rubber-stamp thump.",
+      "when_to_use": "Hard stamp hits (CLOSED, NOT THE SAME START, NEAR DEFAULT, PROOF., 5.6x GAP).",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "whoosh_1", "file": "library/sfx/whoosh_1.mp3", "duration_sec": 2.32, "kb": 70.0,
+      "tags": ["whoosh", "transition", "air", "cut"], "gain_hint": 0.42, "max_dur_hint": 0.8,
+      "what_it_is": "Smooth medium cinematic air whoosh transition.",
+      "when_to_use": "Chapter switches, fast cuts between contrasting scenes, map pan-ins.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "whoosh_2", "file": "library/sfx/whoosh_2.mp3", "duration_sec": 1.33, "kb": 43.5,
+      "tags": ["whoosh", "fast", "whip", "cut"], "gain_hint": 0.40, "max_dur_hint": 0.65,
+      "what_it_is": "Tight snappy fast-cut whip whoosh.",
+      "when_to_use": "Quick 1.5–2.5s hook cuts, split-screen entries, side-by-side flips.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "whoosh_3", "file": "library/sfx/whoosh_3.mp3", "duration_sec": 1.10, "kb": 36.1,
+      "tags": ["whoosh", "short", "swipe", "map"], "gain_hint": 0.40, "max_dur_hint": 0.65,
+      "what_it_is": "Compact crisp wind swipe.",
+      "when_to_use": "Timeline jumps, rapid photo card slides, animated flight arc launches.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "swoosh_1", "file": "library/sfx/swoosh_1.mp3", "duration_sec": 0.78, "kb": 26.6,
+      "tags": ["swoosh", "ui", "card", "light"], "gain_hint": 0.40, "max_dur_hint": 0.6,
+      "what_it_is": "Light tight UI/card swoosh.",
+      "when_to_use": "Subtle pop-in cards, rankings strip items, lightweight blueprint/label reveals.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "paper_1", "file": "library/sfx/paper_1.mp3", "duration_sec": 1.09, "kb": 36.3,
+      "tags": ["paper", "page-turn", "archive", "document"], "gain_hint": 0.48, "max_dur_hint": 0.8,
+      "what_it_is": "Clean archival paper slide / document page turn.",
+      "when_to_use": "Opening paper plates, Polaroid photo placements, dossier/screenshot card flips.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "paper_2", "file": "library/sfx/paper_2.mp3", "duration_sec": 0.45, "kb": 17.6,
+      "tags": ["paper", "tear", "rip", "wipe"], "gain_hint": 0.58, "max_dur_hint": 0.9,
+      "what_it_is": "Crisp fast paper rip / tear sound.",
+      "when_to_use": "Diagonal torn-paper wipe transitions (`drawPaperTearWipe` before→after city/era reveals).",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "shutter_1", "file": "library/sfx/shutter_1.mp3", "duration_sec": 0.63, "kb": 17.9,
+      "tags": ["shutter", "camera", "photo", "archive"], "gain_hint": 0.48, "max_dur_hint": 0.5,
+      "what_it_is": "Classic mechanical DSLR / archival camera shutter click.",
+      "when_to_use": "Archival portrait drops (`drawPhotoPrint`), freeze-frames, evidence pop-ins.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "shutter_2", "file": "library/sfx/shutter_2.mp3", "duration_sec": 0.35, "kb": 14.1,
+      "tags": ["shutter", "snap", "screenshot", "evidence"], "gain_hint": 0.50, "max_dur_hint": 0.5,
+      "what_it_is": "Sharp quick camera snap.",
+      "when_to_use": "Live Wikipedia/IMF screenshot reveals (`drawScreenshotSpotlight`), fast photo pairs.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "riser_1", "file": "library/sfx/riser_1.mp3", "duration_sec": 2.57, "kb": 80.9,
+      "tags": ["riser", "build", "tension", "reveal"], "gain_hint": 0.32, "max_dur_hint": 1.8,
+      "what_it_is": "Short rising tension swell leading into a drop.",
+      "when_to_use": "1.5–2.0s right BEFORE main title cards, big turning points, or final question reveal.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "marker_1", "file": "library/sfx/marker_1.mp3", "duration_sec": 1.87, "kb": 47.9,
+      "tags": ["marker", "highlight", "pen", "scribble"], "gain_hint": 0.42, "max_dur_hint": 0.8,
+      "what_it_is": "Marker / felt-pen swipe across paper.",
+      "when_to_use": "Yellow highlighter sweeps on screenshots, `drawMarkerStrip` reveals, chart annotations.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "coin_1", "file": "library/sfx/coin_1.mp3", "duration_sec": 1.02, "kb": 33.8,
+      "tags": ["coin", "money", "gold", "gdp", "economy"], "gain_hint": 0.40, "max_dur_hint": 0.8,
+      "what_it_is": "Metallic coin / currency clink.",
+      "when_to_use": "GDP/wealth stats, gold reserves, bailouts, salary/trade money comparisons.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "clock_1", "file": "library/sfx/clock_1.mp3", "duration_sec": 23.01, "kb": 548.5,
+      "tags": ["clock", "tick", "countdown", "waiting", "bureaucracy"], "gain_hint": 0.22, "max_dur_hint": 2.4,
+      "what_it_is": "Steady mechanical clock ticking bed (trim with `max_dur`).",
+      "when_to_use": "Countdown tension (2–3 weeks forex left), long delays, bureaucratic wait/License Raj.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "train_1", "file": "library/sfx/train_1.mp3", "duration_sec": 5.10, "kb": 154.1,
+      "tags": ["train", "rail", "infrastructure", "transport"], "gain_hint": 0.34, "max_dur_hint": 2.2,
+      "what_it_is": "Short passing train / rail rumble ambiance.",
+      "when_to_use": "High-speed rail, railway migration, infrastructure & supply-chain movement.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    },
+    {
+      "id": "typewriter_1", "file": "library/sfx/typewriter_1.mp3", "duration_sec": 26.31, "kb": 887.0,
+      "tags": ["typewriter", "typing", "archival", "text", "date"], "gain_hint": 0.24, "max_dur_hint": 1.6,
+      "what_it_is": "Vintage mechanical typewriter clatter (trim with `max_dur`).",
+      "when_to_use": "Historical dates typing in, archival dossiers, newspaper/report excerpts.",
+      "license": "Mixkit Sound Effects Free License", "source_url": "https://mixkit.co/license/#sfxFree"
+    }
+  ],
+  "animations": [
+    { "id": "drawPlate", "file": "scripts/doc_engine.js", "what_it_is": "Cached textured studio backdrops (`paper`, `ledger`, `slate`, `blueprint`, `charcoal`).", "when_to_use": "Every non-photo scene base plate." },
+    { "id": "drawCover", "file": "scripts/doc_engine.js", "what_it_is": "Aspect-safe cover-crop image drawer with zoom, panX/panY, CSS filters, blur, rounded radius.", "when_to_use": "Full-bleed landscapes, dark blurred backdrops behind foreground cards — never stretches faces." },
+    { "id": "drawPhotoPrint", "file": "scripts/doc_engine.js", "what_it_is": "Polaroid / archival print card with warm paper border, drop shadow, rotation tilt, masking tape.", "when_to_use": "ALL portrait photos & multi-photo stacks over a blurred backdrop." },
+    { "id": "drawPaperTearWipe", "file": "scripts/doc_engine.js", "what_it_is": "Deterministic jagged diagonal paper-tear wipe transitioning before-image to after-image.", "when_to_use": "Dramatic then-vs-now reveals (sync with `paper_2` rip SFX!)." },
+    { "id": "drawScreenshotSpotlight", "file": "scripts/doc_engine.js", "what_it_is": "Live web proof screenshot inside rounded browser card with URL bar, yellow badge, slow zoom & multiply highlighter sweeps.", "when_to_use": "Every fact/stat proof shot from Wikipedia/IMF/World Bank (measure coords via `measure_highlights.py`!)." },
+    { "id": "drawArchivalTag", "file": "scripts/doc_engine.js", "what_it_is": "Corner dark mono pill tag with colored left accent bar (safe letterSpacing measurement).", "when_to_use": "Date / location / archive labels (e.g., `CHINA · 1950s`, `SHENZHEN · TODAY`)." },
+    { "id": "drawMarkerStrip", "file": "scripts/doc_engine.js", "what_it_is": "Skewed editorial highlighter tape strip wiping open left→right with bold display text.", "when_to_use": "Punchy short callouts (`5.3× GAP`, `THE WORLD'S FACTORY`, `KEY ↔ LOCK`)." },
+    { "id": "drawRubberStamp", "file": "scripts/doc_engine.js", "what_it_is": "Oversized ink stamp slam (`1.9→0.94→1.0`) with optional high-contrast cream plaque backing.", "when_to_use": "Verdicts (`CLOSED`, `PENDING`, `HALF TRUTH`, `NEAR DEFAULT`). Sync with `impact_3` + `impactShake`!" },
+    { "id": "drawCinemaOverlay", "file": "scripts/doc_engine.js", "what_it_is": "Radial vignette, optional amber film burn/light leak, and 16fps deterministic dust specks.", "when_to_use": "Call at the end of EVERY shot for cohesive 35mm documentary texture." },
+    { "id": "drawCutFX", "file": "scripts/doc_engine.js", "what_it_is": "Brief 0.14s warm cream optical screen flash synced to `CUT_TIMES`.", "when_to_use": "Fast editorial scene cuts and major chapter transitions." },
+    { "id": "impactShake", "file": "scripts/doc_engine.js", "what_it_is": "Decaying 0.28s XY micro-shake triggered on `HIT_TIMES`.", "when_to_use": "Rubber stamp slams and heavy trailer impact beats." },
+    { "id": "drawDocSubtitle", "file": "scripts/doc_engine.js", "what_it_is": "User-approved balanced 1–2 line dark-frosted rounded subtitle pill (`y: 930..1080` safe zone).", "when_to_use": "Every video (toggle off with `?nocap=1`)." },
+    { "id": "drawWorldMap", "file": "scripts/doc_engine.js", "what_it_is": "Vector world/regional map renderer drawing Natural Earth + official DataMeet India outline cleanly ON TOP.", "when_to_use": "Geopolitics, borders, regional splits, economic tracks." },
+    { "id": "drawGeoArc", "file": "scripts/doc_engine.js", "what_it_is": "Animated curved route arc with glowing leading dot between `[lon, lat]` points.", "when_to_use": "Trade routes, airlifts, supply chains (`China+1`), national policy spread." },
+    { "id": "drawCityPin", "file": "scripts/doc_engine.js", "what_it_is": "Pulsing city pin marker with optional dark/gold backing label badge.", "when_to_use": "City/port/SEZ callouts on `drawWorldMap`." },
+    { "id": "drawArchivalCard", "file": "scripts/doc_engine.js", "what_it_is": "Clean shadowed dossier card with optional tilt, pin, and masking tape.", "when_to_use": "Comparison boxes, bullet breakdowns, myth quotes, timeline stats." },
+    { "id": "drawIsoBar", "file": "scripts/doc_engine.js", "what_it_is": "3D isometric extruded bar chart block with floor shadow and top/bottom labels.", "when_to_use": "Side-by-side GDP, debt, job-count, or index comparisons." },
+    { "id": "drawLineChart", "file": "scripts/doc_engine.js", "what_it_is": "Animated multi-series line/area chart with grid ticks and live trailing value badges.", "when_to_use": "Time-series growth, debt jumps, population explosions." },
+    { "id": "drawChapterCard", "file": "scripts/doc_engine.js", "what_it_is": "Full-screen chapter opener over drifting desaturated photo or charcoal plate.", "when_to_use": "3–5s openers between major documentary acts." },
+    { "id": "drawHeader", "file": "scripts/doc_engine.js", "what_it_is": "Consistent editorial mono kicker + bold display title header block.", "when_to_use": "Top-left header on chart/diagram/map slides." }
+  ],
+  "maps": [
+    {
+      "id": "asia_geo",
+      "file": "assets/asia_geo.js",
+      "what_it_is": "177 Natural Earth 1:110m country polygons + official DataMeet India composite silhouette (4 rings, 508 pts).",
+      "when_to_use": "ALL map scenes — India is always drawn ON TOP of neighbors for accurate respectful borders.",
+      "license": "Natural Earth (Public Domain) + DataMeet India (CC BY 4.0)",
+      "source_url": "https://github.com/datameet/maps"
+    }
+  ]
+}

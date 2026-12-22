@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+/**
+ * Resumable chunked parallel headless Chrome -> FFmpeg H.264 renderer (`render_parallel.mjs`).
+ * Phase 1 Hardening:
+ *   - Fails fast on ANY `pageerror` or failed local request (404 asset/script) — ZERO broken blank frames!
+ *   - Content-hash cache per chunk (`chunk_XXX.mp4.hash`) so edited code/assets auto-invalidate stale chunks!
+ *   - `--format png` (lossless crisp text/highlighters) or `--format jpeg` (default `quality: 94`).
+ *   - Verifies audio vs video duration before `-shortest` concat (no silent ending truncation!).
+ */
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn, execFileSync } from "node:child_process";
+import { startStaticServer, SKILL_ROOT, REPO_ROOT } from "../vendor/server.mjs";
+import { launchHeadlessBrowser, resolveTargetUrl } from "../vendor/browser.mjs";
+
+const getOpt = (args, f, d = null) => {
+  const i = args.indexOf(f);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
+};
+
+function computeProjectHash(projDir, opts) {
+  const h = crypto.createHash("sha256");
+  h.update(JSON.stringify(opts));
+  const walk = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (ent.name === "_chunks" || ent.name === "qa" || ent.name === "input" || ent.name === "__pycache__") continue;
+      const fp = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(fp);
+      else if (/\.(html|js|mjs|json|png|jpe?g|webp)$/i.test(ent.name)) {
+        const st = fs.statSync(fp);
+        h.update(`${path.relative(projDir, fp)}:${st.size}:${Math.floor(st.mtimeMs)}\n`);
+      }
+    }
+  };
+  walk(projDir);
+  const eng = path.join(SKILL_ROOT, "scripts", "doc_engine.js");
+  if (fs.existsSync(eng)) {
+    const st = fs.statSync(eng);
+    h.update(`doc_engine.js:${st.size}:${Math.floor(st.mtimeMs)}\n`);
+  }
+  return h.digest("hex").slice(0, 16);
+}
+
+function probeDuration(mediaPath) {
+  const out = execFileSync("ffprobe", [
+    "-v", "error", "-show_entries", "format=duration",
+    "-of", "default=noprint_wrappers=1:nokey=1", mediaPath,
+  ], { encoding: "utf-8" }).trim();
+  return Number(out);
+}
+
+async function renderChunk({ baseUrl, urlPath, aspect, fps, idx, t0, t1, outFile, hashFile, cacheHash, format, quality, crf, preset }) {
+  const W = aspect === "9:16" ? 1080 : 1920;
+  const H = aspect === "9:16" ? 1920 : 1080;
+  const f0 = Math.round(t0 * fps), f1 = Math.round(t1 * fps), n = Math.max(1, f1 - f0);
+  const browser = await launchHeadlessBrowser();
+  const fatalErrors = [];
+  try {
+    const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => fatalErrors.push(`pageerror: ${e.message}`));
+    page.on("requestfailed", (req) => {
+      const u = req.url();
+      if (u.startsWith(baseUrl)) fatalErrors.push(`requestfailed: ${u} (${req.failure()?.errorText || "unknown"})`);
+    });
+    page.on("response", (res) => {
+      const u = res.url();
+      if (u.startsWith(baseUrl) && res.status() >= 400 && !u.endsWith("/favicon.ico")) {
+        fatalErrors.push(`HTTP ${res.status()}: ${u}`);
+      }
+    });
+
+    await page.goto(`${baseUrl}${urlPath}?aspect=${encodeURIComponent(aspect)}&capture=1`, { waitUntil: "networkidle", timeout: 45000 });
+    await page.waitForFunction(() => window.READY === true && typeof window.seekTo === "function", null, { timeout: 30000 });
+    if (fatalErrors.length) {
+      throw new Error(`[chunk ${idx}] Page load errors:\n  ${fatalErrors.join("\n  ")}`);
+    }
+
+    const tmpOut = `${outFile}.part.mp4`;
+    const isPng = format === "png";
+    const ffArgs = [
+      "-y", "-f", "image2pipe", "-vcodec", isPng ? "png" : "mjpeg", "-framerate", String(fps), "-i", "-",
+      "-c:v", "libx264", "-preset", preset, "-crf", String(crf), "-pix_fmt", "yuv420p",
+      "-r", String(fps), "-g", String(fps * 2), "-movflags", "+faststart", tmpOut,
+    ];
+    const startMs = Date.now();
+    await new Promise((resolve, reject) => {
+      const ff = spawn("ffmpeg", ffArgs, { stdio: ["pipe", "ignore", "pipe"] });
+      let err = "";
+      ff.stderr.on("data", (d) => (err += d.toString()));
+      ff.on("error", reject);
+      ff.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`chunk ${idx} ffmpeg exit ${code}: ${err.slice(-300)}`))));
+      (async () => {
+        try {
+          for (let i = 0; i < n; i++) {
+            await page.evaluate((s) => window.seekTo(s), (f0 + i) / fps);
+            if (fatalErrors.length) throw new Error(`[chunk ${idx}] Runtime error at f=${f0 + i}: ${fatalErrors[0]}`);
+            const buf = await page.screenshot(isPng ? { type: "png" } : { type: "jpeg", quality });
+            if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
+          }
+          ff.stdin.end();
+        } catch (e) { ff.kill("SIGKILL"); reject(e); }
+      })();
+    });
+    fs.renameSync(tmpOut, outFile);
+    fs.writeFileSync(hashFile, cacheHash, "utf-8");
+    const dt = (Date.now() - startMs) / 1000;
+    console.log(`[chunk ${String(idx).padStart(2, "0")}] ${t0.toFixed(1)}s-${t1.toFixed(1)}s | ${n}f (${format}) | ${dt.toFixed(1)}s (${(n / dt).toFixed(1)} fps) | ${(fs.statSync(outFile).size / 1024 / 1024).toFixed(1)} MB`);
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+}
+
+const args = process.argv.slice(2);
+if (!args.length || args.includes("--help")) {
+  console.log("Usage: node render_parallel.mjs <html-path> --out final.mp4 [--audio mix.wav] [--fps 24] [--chunk 60] [--workers 4] [--format png|jpeg] [--quality 94] [--crf 20] [--only 0,1] [--force]");
+  process.exit(0);
+}
+const target = args[0];
+const projDir = path.dirname(path.resolve(target));
+const outMp4 = path.resolve(getOpt(args, "--out", "out/final.mp4"));
+const audioPath = getOpt(args, "--audio");
+const aspect = getOpt(args, "--aspect", "16:9");
+const fps = Number(getOpt(args, "--fps", "24"));
+const chunkSec = Number(getOpt(args, "--chunk", "60"));
+const workers = Math.max(1, Number(getOpt(args, "--workers", "4")));
+const format = (getOpt(args, "--format", "jpeg") || "jpeg").toLowerCase();
+const quality = Number(getOpt(args, "--quality", "94"));
+const crf = Number(getOpt(args, "--crf", "20"));
+const preset = getOpt(args, "--preset", "fast");
+const force = args.includes("--force");
+const noConcat = args.includes("--no-concat");
+const allowDurDiff = args.includes("--allow-duration-mismatch");
+const onlyArg = getOpt(args, "--only");
+const chunksDir = path.resolve(getOpt(args, "--chunks-dir", path.join(path.dirname(outMp4), "_chunks")));
+fs.mkdirSync(chunksDir, { recursive: true });
+fs.mkdirSync(path.dirname(outMp4), { recursive: true });
+
+const cacheHash = computeProjectHash(projDir, { aspect, fps, chunkSec, format, quality, crf, preset });
+const resolved = resolveTargetUrl(target, "", REPO_ROOT);
+const srv = await startStaticServer({ rootDir: REPO_ROOT, extraMount: resolved.extraMount, mounts: { "/skill/": SKILL_ROOT } });
+try {
+  let duration = getOpt(args, "--duration") ? Number(getOpt(args, "--duration")) : null;
+  if (duration === null) {
+    const b = await launchHeadlessBrowser();
+    try {
+      const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
+      const p = await ctx.newPage();
+      await p.goto(`${srv.baseUrl}${resolved.urlPath}?aspect=${encodeURIComponent(aspect)}&capture=1`, { waitUntil: "networkidle" });
+      await p.waitForFunction(() => window.READY === true, null, { timeout: 25000 });
+      duration = await p.evaluate(() => window.DUR || (window.EXPLAINER_META && window.EXPLAINER_META.duration) || 12);
+      await ctx.close();
+    } finally { await b.close(); }
+  }
+  const totalChunks = Math.ceil(duration / chunkSec);
+  const onlySet = onlyArg ? new Set(onlyArg.split(",").map((x) => Number(x.trim()))) : null;
+  const jobs = [], chunkFiles = [];
+  for (let i = 0; i < totalChunks; i++) {
+    const cf = path.join(chunksDir, `chunk_${String(i).padStart(3, "0")}.mp4`);
+    const hf = `${cf}.hash`;
+    chunkFiles.push(cf);
+    if (onlySet && !onlySet.has(i)) continue;
+    const hashOk = fs.existsSync(hf) && fs.readFileSync(hf, "utf-8").trim() === cacheHash;
+    if (!force && hashOk && fs.existsSync(cf) && fs.statSync(cf).size > 10000) {
+      console.log(`[chunk ${String(i).padStart(2, "0")}] cached (hash=${cacheHash})`);
+      continue;
+    }
+    jobs.push({ idx: i, t0: i * chunkSec, t1: Math.min(duration, (i + 1) * chunkSec), cf, hf });
+  }
+  console.log(`Rendering ${jobs.length}/${totalChunks} chunks | dur=${duration.toFixed(2)}s | fps=${fps} | format=${format} | workers=${workers} | crf=${crf} | hash=${cacheHash}`);
+  let cur = 0;
+  await Promise.all(Array.from({ length: Math.min(workers, jobs.length || 1) }, async () => {
+    while (cur < jobs.length) {
+      const j = jobs[cur++];
+      await renderChunk({ baseUrl: srv.baseUrl, urlPath: resolved.urlPath, aspect, fps, idx: j.idx, t0: j.t0, t1: j.t1, outFile: j.cf, hashFile: j.hf, cacheHash, format, quality, crf, preset });
+    }
+  }));
+  if (!noConcat) {
+    const listFile = path.join(chunksDir, "concat.txt");
+    fs.writeFileSync(listFile, chunkFiles.map((f) => `file '${f.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n"), "utf-8");
+    const cargs = ["-y", "-f", "concat", "-safe", "0", "-i", listFile];
+    if (audioPath && fs.existsSync(audioPath)) {
+      const adur = probeDuration(path.resolve(audioPath));
+      if (Math.abs(adur - duration) > 1.5 && !allowDurDiff) {
+        throw new Error(`Audio/video duration mismatch: audio=${adur.toFixed(2)}s vs video=${duration.toFixed(2)}s (pass --allow-duration-mismatch to override)`);
+      }
+      cargs.push("-i", path.resolve(audioPath), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest");
+    } else cargs.push("-c", "copy");
+    cargs.push("-movflags", "+faststart", outMp4);
+    execFileSync("ffmpeg", cargs, { stdio: "inherit" });
+    console.log(`SUCCESS: ${outMp4} (${(fs.statSync(outMp4).size / 1024 / 1024).toFixed(1)} MB)`);
+  }
+} finally {
+  await srv.close();
+}
