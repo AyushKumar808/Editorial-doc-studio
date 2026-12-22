@@ -18,7 +18,7 @@ description: >-
 
 Turn any voiceover narration (Hindi, Hinglish, or English; 60s to 20+ min) into a **broadcast-grade, monetization-safe 1080p H.264 documentary video** — **zero parent-repo dependency**, **zero re-downloading reusable BGM/SFX**, **zero sync drift**, **Pilot v2 pacing from minute 1 to minute 20**.
 
-> **READ FIRST:** [DECISIONS_AND_CHANGELOG.md](DECISIONS_AND_CHANGELOG.md) — exact log of every architectural change, real production bug caught, and DO-NOT-REVERT guardrail for future LLMs/subagents.
+> **READ FIRST:** [DECISIONS_AND_CHANGELOG.md](DECISIONS_AND_CHANGELOG.md) — exact log of every architectural change, real production bug caught, and DO-NOT-REVERT guardrail for future LLMs/subagents. **Whenever you modify ANY file in this skill, append a new numbered entry in that exact strict order:** `Problem kya aa rhi thi` → `Kya kiya` → `Kyun kiya` → `Verified & DO NOT`.
 >
 > **Golden Rules:**
 > 1. **Rule #1 (Local DB First + Auto-Save):** Always check `library_db.py has <id>` / `library/CATALOG.md` before downloading ANY reusable BGM/SFX. If it exists, **DO NOT download again**. If genuinely missing, download a commercial-safe asset (`PD`/`CC0`/`CC BY 4.0`/`Mixkit Free`) and immediately register it via `library_db.py add` (Main Director ONLY writes to DB!). Existing project images are automatically skipped by `fetch_licensed_assets.py`.

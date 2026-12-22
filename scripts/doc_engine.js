@@ -16,8 +16,398 @@ export const PAL = {
   india: "#D97706", indiaDark: "#9A4F04", indiaTeal: "#0E7C7B",
   gold: "#F2B705", goldBright: "#FFDA36", emerald: "#1B7A57",
   paper: "#F2ECE0", paperWarm: "#E8DEC9", ledger: "#F6F3EC",
+  docWhite: "#F6F2E8",
   ink: "#141820", muted: "#5A6270", paperMuted: "#5B6068", white: "#FCFBF8",
 };
+
+// 4 cohesive documentary Mood Color Grades (use via `gradeFilter()` + `applyColorGrade()`)
+export const COLOR_GRADES = {
+  archival_history: {
+    label: "Archival History (Warm Sepia + Faded Blacks)",
+    filter: "sepia(0.28) contrast(0.95) saturate(0.76) brightness(0.96)",
+    lift: "rgba(42, 32, 22, 0.16)",
+    tint: "rgba(218, 178, 120, 0.11)",
+    shadows: "rgba(38, 26, 16, 0.26)",
+    highlights: "rgba(252, 238, 208, 0.12)",
+    vignette: 0.44,
+    grain: 0.11,
+    leak: 0.14,
+  },
+  crisis_tension: {
+    label: "Crisis / Tension (Teal Shadows + Amber Highlights)",
+    filter: "contrast(1.16) saturate(0.74) brightness(0.90)",
+    lift: "rgba(10, 28, 38, 0.14)",
+    tint: "rgba(22, 92, 118, 0.15)",
+    shadows: "rgba(6, 22, 34, 0.36)",
+    highlights: "rgba(242, 166, 92, 0.13)",
+    vignette: 0.58,
+    grain: 0.09,
+    leak: 0.06,
+  },
+  modern_india_data: {
+    label: "Modern Data / Editorial Paper (Crisp & Balanced)",
+    filter: "contrast(1.06) saturate(0.94) brightness(0.99)",
+    lift: "rgba(246, 242, 232, 0.04)",
+    tint: "rgba(246, 238, 218, 0.06)",
+    shadows: "rgba(22, 28, 36, 0.14)",
+    highlights: "rgba(255, 250, 238, 0.08)",
+    vignette: 0.22,
+    grain: 0.04,
+    leak: 0.0,
+  },
+  editorial_night: {
+    label: "Editorial Night (Deep Charcoal + Rich Contrast)",
+    filter: "contrast(1.14) saturate(0.88) brightness(0.84)",
+    lift: "rgba(12, 16, 24, 0.10)",
+    tint: "rgba(18, 30, 52, 0.14)",
+    shadows: "rgba(6, 8, 14, 0.44)",
+    highlights: "rgba(255, 214, 130, 0.10)",
+    vignette: 0.62,
+    grain: 0.08,
+    leak: 0.10,
+  },
+};
+
+export function gradeFilter(gradeName, extraFilter = "") {
+  const g = typeof gradeName === "string" ? COLOR_GRADES[gradeName] : gradeName;
+  const base = g?.filter || "";
+  if (!base) return extraFilter || "none";
+  if (!extraFilter || extraFilter === "none") return base;
+  return `${base} ${extraFilter}`;
+}
+
+const _grainTiles = new Map();
+function getGrainTile(size = 256) {
+  if (!_grainTiles.has(size)) {
+    const c = document.createElement("canvas");
+    c.width = size; c.height = size;
+    const g = c.getContext("2d");
+    const imgd = g.createImageData(size, size);
+    const rng = createRng(202612 + size);
+    for (let i = 0; i < imgd.data.length; i += 4) {
+      const v = Math.floor(108 + (rng() - 0.5) * 92);
+      imgd.data[i] = v;
+      imgd.data[i + 1] = v;
+      imgd.data[i + 2] = v;
+      imgd.data[i + 3] = 255;
+    }
+    g.putImageData(imgd, 0, 0);
+    _grainTiles.set(size, c);
+  }
+  return _grainTiles.get(size);
+}
+
+export function drawFilmGrain(ctx, t, alpha = 0.07, W = 1920, H = 1080) {
+  if (alpha <= 0.005) return;
+  const tile = getGrainTile(256);
+  const f = Math.floor(t * 16);
+  const rng = createRng(f * 7919 + 41);
+  const ox = Math.floor(rng() * 256);
+  const oy = Math.floor(rng() * 256);
+  ctx.save();
+  ctx.globalCompositeOperation = "overlay";
+  ctx.globalAlpha = clamp(alpha, 0, 0.35);
+  const pat = ctx.createPattern(tile, "repeat");
+  if (pat) {
+    ctx.translate(-ox, -oy);
+    ctx.fillStyle = pat;
+    ctx.fillRect(ox, oy, W, H);
+  }
+  ctx.restore();
+}
+
+export function applyColorGrade(ctx, gradeName = "modern_india_data", t = 0, opts = {}) {
+  const g = typeof gradeName === "string" ? COLOR_GRADES[gradeName] : gradeName;
+  if (!g) return;
+  const W = opts.W ?? 1920, H = opts.H ?? 1080;
+  const k = clamp(opts.intensity ?? 1.0, 0, 1.5);
+  const grain = opts.grain ?? g.grain;
+  const leak = opts.leak ?? g.leak;
+  const vignette = opts.vignette ?? g.vignette;
+
+  // 1) Faded film shadow lift (authentic black-point instead of harsh digital #000)
+  ctx.save();
+  ctx.globalCompositeOperation = "lighten";
+  ctx.globalAlpha = clamp(k, 0, 1);
+  ctx.fillStyle = g.lift;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  // 2) Subtle overall color wash
+  ctx.save();
+  ctx.globalCompositeOperation = "soft-light";
+  ctx.globalAlpha = clamp(k, 0, 1);
+  ctx.fillStyle = g.tint;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  // 3) Split-tone highlight bloom (warm upper-left key) & shadow edge tone
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  ctx.globalAlpha = clamp(k, 0, 1);
+  const hg = ctx.createRadialGradient(W * 0.28, H * 0.24, W * 0.04, W * 0.28, H * 0.24, W * 0.62);
+  hg.addColorStop(0, g.highlights);
+  hg.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = hg;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = clamp(k, 0, 1);
+  const sg = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.24, W * 0.5, H * 0.5, W * 0.72);
+  sg.addColorStop(0, "rgba(0,0,0,0)");
+  sg.addColorStop(1, g.shadows);
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  // 4) Optional calibrated vignette, amber leak & cached 16fps film grain
+  if (vignette > 0.01) {
+    ctx.save();
+    const vg = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.26, W * 0.5, H * 0.5, W * 0.70);
+    vg.addColorStop(0, "rgba(0,0,0,0)");
+    vg.addColorStop(1, `rgba(0,0,0,${clamp(vignette * k, 0, 0.82).toFixed(3)})`);
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+  if (leak > 0.02) {
+    const lg = ctx.createRadialGradient(W * 0.14, H * 0.18, 10, W * 0.14, H * 0.18, W * 0.65);
+    lg.addColorStop(0, `rgba(255,148,54,${clamp(leak * k * 0.48, 0, 0.5).toFixed(3)})`);
+    lg.addColorStop(0.5, `rgba(220,56,38,${clamp(leak * k * 0.20, 0, 0.25).toFixed(3)})`);
+    lg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.save(); ctx.globalCompositeOperation = "screen"; ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H); ctx.restore();
+  }
+  if (grain > 0.005) drawFilmGrain(ctx, t, grain * k, W, H);
+}
+
+// Cached half-res blurred image store for silky zero-lag Rack Focus & backdrops!
+const _blurCache = new WeakMap();
+export function getBlurredImage(img, radius = 10) {
+  if (!img) return null;
+  const r = Math.max(1, Math.round(radius));
+  let byRad = _blurCache.get(img);
+  if (!byRad) { byRad = new Map(); _blurCache.set(img, byRad); }
+  if (!byRad.has(r)) {
+    const scale = r >= 6 ? 0.5 : 0.75;
+    const iw = img.naturalWidth || img.width || 1;
+    const ih = img.naturalHeight || img.height || 1;
+    const c = document.createElement("canvas");
+    c.width = Math.max(2, Math.round(iw * scale));
+    c.height = Math.max(2, Math.round(ih * scale));
+    const g = c.getContext("2d");
+    g.filter = `blur(${(r * scale).toFixed(1)}px)`;
+    g.drawImage(img, -r * scale, -r * scale, c.width + r * 2 * scale, c.height + r * 2 * scale);
+    g.filter = "none";
+    byRad.set(r, c);
+  }
+  return byRad.get(r);
+}
+
+export function drawRackFocus(ctx, img, x, y, w, h, focusAmount = 1, opts = {}) {
+  const { blurRadius = 10, zoom = 1.0, panX = 0.5, panY = 0.5, filter = "none", alpha = 1, radius = 0 } = opts;
+  const f = clamp(focusAmount, 0, 1);
+  if (f >= 0.99) {
+    drawCover(ctx, img, x, y, w, h, { zoom, panX, panY, filter, alpha, radius });
+    return;
+  }
+  const blurred = getBlurredImage(img, blurRadius);
+  if (f <= 0.01) {
+    drawCover(ctx, blurred, x, y, w, h, { zoom, panX, panY, filter, alpha, radius });
+    return;
+  }
+  drawCover(ctx, blurred, x, y, w, h, { zoom, panX, panY, filter, alpha, radius });
+  drawCover(ctx, img, x, y, w, h, { zoom, panX, panY, filter, alpha: alpha * f, radius });
+}
+
+// Unified Camera2D Rig v2: keyframed pan/zoom/tilt/focus + `target: [tx, ty]` lookAt,
+// rotation-safe edge clamping (`clamp: true`), handheld breathing, `kenBurns()`, `timeRamp()`,
+// and integrated `hitTimes` shake inside `withCamera()`.
+const _CAM_EASES = {
+  linear: (x) => clamp(x, 0, 1),
+  eo: (x) => Easing.easeOutCubic(clamp(x, 0, 1)),
+  ei: (x) => Easing.easeInCubic(clamp(x, 0, 1)),
+  eio: (x) => Easing.easeInOutCubic(clamp(x, 0, 1)),
+  soft: (x) => smoothstep(0, 1, clamp(x, 0, 1)),
+};
+
+function _resolveCamOffset(k, W, H) {
+  const zoom = k.zoom ?? 1;
+  const tilt = k.tilt ?? 0;
+  if (Array.isArray(k.target) && k.target.length >= 2) {
+    const dx = k.target[0] - W * 0.5;
+    const dy = k.target[1] - H * 0.5;
+    const ct = Math.cos(tilt), st = Math.sin(tilt);
+    return {
+      x: -zoom * (ct * dx - st * dy),
+      y: -zoom * (st * dx + ct * dy),
+      zoom,
+      tilt,
+      focus: k.focus ?? 1,
+    };
+  }
+  return { x: k.x ?? 0, y: k.y ?? 0, zoom, tilt, focus: k.focus ?? 1 };
+}
+
+export function clampCameraToFrame(cam, W = 1920, H = 1080) {
+  const tilt = cam.tilt ?? 0;
+  const ct = Math.abs(Math.cos(tilt)), st = Math.abs(Math.sin(tilt));
+  const minZoom = Math.max((W * ct + H * st) / W, (H * ct + W * st) / H);
+  const zoom = Math.max(cam.zoom ?? 1, minZoom);
+  const needW = W * ct + H * st;
+  const needH = H * ct + W * st;
+  const maxX = Math.max(0, (zoom * W - needW) * 0.5);
+  const maxY = Math.max(0, (zoom * H - needH) * 0.5);
+  return {
+    ...cam,
+    zoom,
+    x: clamp(cam.x ?? 0, -maxX, maxX),
+    y: clamp(cam.y ?? 0, -maxY, maxY),
+  };
+}
+
+export function evalCameraPath(t, keyframes, opts = {}) {
+  const W = opts.W ?? 1920, H = opts.H ?? 1080;
+  const list = (keyframes || []).slice().sort((a, b) => a.t - b.t);
+  let state = { x: 0, y: 0, zoom: 1, tilt: 0, focus: 1 };
+  if (list.length === 1) {
+    state = _resolveCamOffset(list[0], W, H);
+  } else if (list.length >= 2) {
+    if (t <= list[0].t) {
+      state = _resolveCamOffset(list[0], W, H);
+    } else if (t >= list[list.length - 1].t) {
+      state = _resolveCamOffset(list[list.length - 1], W, H);
+    } else {
+      for (let i = 0; i < list.length - 1; i++) {
+        const a = list[i], b = list[i + 1];
+        if (t >= a.t && t <= b.t) {
+          const sa = _resolveCamOffset(a, W, H);
+          const sb = _resolveCamOffset(b, W, H);
+          const ef = _CAM_EASES[b.ease || a.ease || "eio"] || _CAM_EASES.eio;
+          const u = ef((t - a.t) / Math.max(0.001, b.t - a.t));
+          state = {
+            x: lerp(sa.x, sb.x, u),
+            y: lerp(sa.y, sb.y, u),
+            zoom: lerp(sa.zoom, sb.zoom, u),
+            tilt: lerp(sa.tilt, sb.tilt, u),
+            focus: lerp(sa.focus, sb.focus, u),
+          };
+          break;
+        }
+      }
+    }
+  }
+  const breath = opts.breath ?? 0;
+  if (breath > 0.001) {
+    const seed = opts.seed ?? 19;
+    const speed = opts.breathSpeed ?? 0.38;
+    const nx = noise2D(t * speed, 1.7, seed) * 2 - 1;
+    const ny = noise2D(t * speed * 0.87, 4.3, seed + 7) * 2 - 1;
+    const nt = noise2D(t * speed * 0.62, 7.1, seed + 19) * 2 - 1;
+    state.x += nx * 5.0 * breath;
+    state.y += ny * 3.5 * breath;
+    state.tilt += nt * 0.0028 * breath;
+    // Keep breathing zoom >= keyframe zoom so full-bleed shots never shrink below 1.0
+    state.zoom *= 1 + noise2D(t * speed * 0.55, 9.2, seed + 31) * 0.010 * breath;
+  }
+  return opts.clamp ? clampCameraToFrame(state, W, H) : state;
+}
+
+export function kenBurns(t, start, end, preset = "zoom_in", opts = {}) {
+  const s = opts.strength ?? 1.0;
+  const W = opts.W ?? 1920, H = opts.H ?? 1080;
+  const pan = 68 * s, zHi = 1 + 0.14 * s, zMid = 1 + 0.10 * s;
+  const maps = {
+    zoom_in:   [{ t: start, x: 0, y: 0, zoom: 1.02 }, { t: end, x: 0, y: 0, zoom: zHi }],
+    zoom_out:  [{ t: start, x: 0, y: 0, zoom: zHi }, { t: end, x: 0, y: 0, zoom: 1.02 }],
+    pan_left:  [{ t: start, x: -pan, y: 0, zoom: zMid }, { t: end, x: pan, y: 0, zoom: zMid }],
+    pan_right: [{ t: start, x: pan, y: 0, zoom: zMid }, { t: end, x: -pan, y: 0, zoom: zMid }],
+    pan_up:    [{ t: start, x: 0, y: -pan * 0.6, zoom: zMid }, { t: end, x: 0, y: pan * 0.6, zoom: zMid }],
+    pan_down:  [{ t: start, x: 0, y: pan * 0.6, zoom: zMid }, { t: end, x: 0, y: -pan * 0.6, zoom: zMid }],
+    push_tl:   [{ t: start, x: 0, y: 0, zoom: 1.03 }, { t: end, x: pan * 0.9, y: pan * 0.55, zoom: zHi }],
+    push_tr:   [{ t: start, x: 0, y: 0, zoom: 1.03 }, { t: end, x: -pan * 0.9, y: pan * 0.55, zoom: zHi }],
+    push_bl:   [{ t: start, x: 0, y: 0, zoom: 1.03 }, { t: end, x: pan * 0.9, y: -pan * 0.55, zoom: zHi }],
+    push_br:   [{ t: start, x: 0, y: 0, zoom: 1.03 }, { t: end, x: -pan * 0.9, y: -pan * 0.55, zoom: zHi }],
+  };
+  const kf = maps[preset] || maps.zoom_in;
+  kf[1].ease = opts.ease || "soft";
+  return evalCameraPath(t, kf, {
+    W, H,
+    breath: opts.breath ?? 0.35,
+    seed: opts.seed ?? 19,
+    clamp: opts.clamp !== false,
+  });
+}
+
+// Deterministic slow-motion / speed-ramp progress curve in [0..1] (ready for B-roll & animations)
+export function timeRamp(t, start, end, mode = "slow_mid") {
+  const u = prog(t, start, end);
+  if (Array.isArray(mode) && mode.length >= 2) {
+    // Custom speed keyframes [{u:0..1, speed:0.2..4}] integrated numerically
+    const pts = mode.slice().sort((a, b) => a.u - b.u);
+    const spd = (x) => {
+      if (x <= pts[0].u) return Math.max(0.05, pts[0].speed);
+      if (x >= pts[pts.length - 1].u) return Math.max(0.05, pts[pts.length - 1].speed);
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (x >= pts[i].u && x <= pts[i + 1].u) {
+          const f = (x - pts[i].u) / Math.max(1e-4, pts[i + 1].u - pts[i].u);
+          return Math.max(0.05, lerp(pts[i].speed, pts[i + 1].speed, f));
+        }
+      }
+      return 1;
+    };
+    const steps = 64;
+    let total = 0, part = 0;
+    for (let i = 0; i < steps; i++) {
+      const m = (i + 0.5) / steps;
+      const v = spd(m);
+      total += v;
+      if (m <= u) part += v;
+      else if (i / steps < u) part += v * ((u - i / steps) * steps);
+    }
+    return clamp(part / (total || 1), 0, 1);
+  }
+  if (mode === "linear") return u;
+  if (mode === "fast_in") return Easing.easeOutCubic(u);
+  if (mode === "fast_out") return Easing.easeInCubic(u);
+  if (mode === "ease_hold") return smoothstep(0, 1, u);
+  // "slow_mid": fast entry -> smooth slow-mo middle -> fast exit (classic documentary speed ramp)
+  const k = u * 2 - 1;
+  return clamp(0.5 + (0.68 * Math.pow(k, 3) + 0.32 * k) * 0.5, 0, 1);
+}
+
+export function camLayer(cam, depth = 1.0) {
+  const c = cam || { x: 0, y: 0, zoom: 1, tilt: 0, focus: 1 };
+  return {
+    x: c.x * depth,
+    y: c.y * depth,
+    zoom: 1 + (c.zoom - 1) * depth,
+    tilt: c.tilt * depth,
+    focus: c.focus,
+  };
+}
+
+export function withCamera(ctx, cam, drawFn, opts = {}) {
+  const W = opts.W ?? 1920, H = opts.H ?? 1080;
+  const pivotX = opts.pivotX ?? W * 0.5, pivotY = opts.pivotY ?? H * 0.5;
+  const c = opts.depth !== undefined ? camLayer(cam, opts.depth) : (cam || { x: 0, y: 0, zoom: 1, tilt: 0 });
+  let shakeX = opts.shakeX ?? 0, shakeY = opts.shakeY ?? 0;
+  if (opts.t !== undefined && Array.isArray(opts.hitTimes) && opts.hitTimes.length) {
+    const [hx, hy] = impactShake(opts.t, opts.hitTimes, opts.shakeAmp ?? 14);
+    shakeX += hx;
+    shakeY += hy;
+  }
+  ctx.save();
+  try {
+    ctx.translate(pivotX + (c.x || 0) + shakeX, pivotY + (c.y || 0) + shakeY);
+    if (c.tilt) ctx.rotate(c.tilt);
+    if (c.zoom && c.zoom !== 1) ctx.scale(c.zoom, c.zoom);
+    ctx.translate(-pivotX, -pivotY);
+    drawFn(c);
+  } finally {
+    ctx.restore();
+  }
+}
 
 export const FONT = {
   display: '"Bahnschrift", "Arial Narrow", "Arial Black", sans-serif',
@@ -159,10 +549,20 @@ export function drawPaperTearWipe(ctx, imgBefore, imgAfter, p, W = 1920, H = 108
 
 export function drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect, highlights, opts = {}) {
   const W = stage.W, H = stage.H;
-  const { urlLabel = "source.org", badge = "VERIFIED SOURCE", tilt = -0.01 } = opts;
+  const {
+    urlLabel = "source.org",
+    badge = "VERIFIED SOURCE",
+    tilt = -0.01,
+    paperTint = true,
+    paperColor = PAL.docWhite,
+    bgBlur = 8,
+    bgGrade = "modern_india_data",
+  } = opts;
   const p = prog(t, start, end);
   const z = lerp(1.0, 1.065, eo(p));
-  drawCover(ctx, img, 0, 0, W, H, { zoom: 1.0, filter: "blur(8px) brightness(0.28) grayscale(0.45)" });
+  // Cached half-res blur backdrop (fast on CPU Chromium — zero per-frame blur!)
+  const bgSrc = bgBlur > 0 ? getBlurredImage(img, bgBlur) : img;
+  drawCover(ctx, bgSrc, 0, 0, W, H, { zoom: 1.0, filter: gradeFilter(bgGrade, "brightness(0.30) grayscale(0.45)") });
 
   const barH = 46, maxCw = 1580, maxImgH = 774;
   const [sx, sy, sw, sh] = cropRect;
@@ -177,7 +577,8 @@ export function drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect
   ctx.translate(W * 0.5, cy + ch * 0.5);
   ctx.rotate(tilt * (1 - p * 0.35));
   ctx.shadowColor = "rgba(0,0,0,0.68)"; ctx.shadowBlur = 55; ctx.shadowOffsetY = 26;
-  ctx.fillStyle = "#FFFFFF"; ctx.beginPath(); ctx.roundRect(-cw * 0.5, -ch * 0.5, cw, ch, 12); ctx.fill();
+  ctx.fillStyle = paperTint ? paperColor : "#FFFFFF";
+  ctx.beginPath(); ctx.roundRect(-cw * 0.5, -ch * 0.5, cw, ch, 12); ctx.fill();
   ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   ctx.save(); ctx.beginPath(); ctx.roundRect(-cw * 0.5, -ch * 0.5, cw, ch, 12); ctx.clip();
 
@@ -191,6 +592,16 @@ export function drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect
   const effW = sw / z, effH = sh / z;
   const ex = sx + (sw - effW) * 0.5, ey = sy + (sh - effH) * 0.5;
   ctx.drawImage(img, ex, ey, effW, effH, -cw * 0.5, imgAreaY, cw, imgAreaH);
+
+  // Off-white printed-document wash softens harsh #FFFFFF webpage glare while keeping ink crisp
+  if (paperTint) {
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "rgba(246, 239, 224, 0.85)";
+    ctx.globalAlpha = 0.42;
+    ctx.fillRect(-cw * 0.5, imgAreaY, cw, imgAreaH);
+    ctx.restore();
+  }
 
   for (const hl of highlights || []) {
     const hp = eo(prog(t, hl.t0, hl.t1));

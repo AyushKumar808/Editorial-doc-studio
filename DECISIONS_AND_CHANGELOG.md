@@ -2,6 +2,14 @@
 
 > **MANDATORY READ FOR EVERY LLM / SUBAGENT BEFORE MODIFYING OR RUNNING `editorial-doc-studio`.**
 > Every rule and script fix below exists because a **real failure happened during production**. Do NOT revert, bypass, or simplify any item here without reading **why** it exists.
+>
+> **STRICT UPDATE RULE (EVERY SKILL CHANGE MUST APPEND A NEW NUMBERED SECTION IN THIS EXACT ORDER):**
+> 1. **`Problem kya aa rhi thi:`** Exact real defect, failure, gap, ya risk (no vague text).
+> 2. **`Kya kiya:`** Exact files, functions, flags, ya cleanup changes.
+> 3. **`Kyun kiya:`** Seedha reason aur is change ka exact benefit/trade-off.
+> 4. **`Verified & DO NOT:`** Kaise verify hua (test/QA result) + regression guardrails jo kabhi revert nahi karne.
+>
+> *(Koi bhi section adhura ya alag order mein mat likho — koi bhi script/template/engine/config edit karne ke turant baad yahan update karna mandatory hai.)*
 
 ---
 
@@ -121,13 +129,17 @@
 ---
 
 ## 11. Vendored `real-sfx` Audio Engine (`vendor/real-sfx/`) + Clutter Cleanup
-- **Change kya tha:** Imported Clipwing Skills repo (`skills/`) ko clean karke sirf `real-sfx` (`6.74 MB`, MIT scripts + `936` bundled CC0 `uisfx` MP3s) ko `vendor/real-sfx/` mein shift kiya.
-- **Kya kiye:**
-  - `skills/skills/real-sfx` → `vendor/real-sfx/`.
-  - `vendor/real-sfx/SKILL.md` → **`ENGINE_GUIDE.md`** rename kiya (nested duplicate `SKILL.md` se AI skill-scanner confusion rokne ke liye!).
-  - Extra unrelated folders remove kiye: `packages/` (duplicate `.skill` zips, `4.64 MB`), `site/` (`1.26 MB`), `.github/`, `scripts/build_site.py`, aur `hyperframes-to-after-effects/` (`0.13 MB`).
-  - `vendor/real-sfx/config.json` ko `library/sfx/` (`tier: "main"`) par point karke `build_index.py` run kiya (`17` SFX indexed cleanly!).
-  - `scripts/timeline_to_cues.py` bridge banaya: `audio_plan.json` → `real_sfx_cues.json`, auto-syncs `vendor/real-sfx/config.json` absolute path (100% portable!), `voice_stem.wav` ko `"voice"` naam se render karta hai taaki `real-sfx` `--duck-music` / `--voice-safe` strict speech par trigger ho, `bgm_stem.wav` ko `mix_real_audio.py --bgm-only` se banata hai, aur `uisfx:<name>` support karta hai.
+- **Problem kya aa rhi thi:**
+  - `mix_real_audio.py` mein pro sound-design features missing the: hard-cut SFX clicks/pops, short BGM loop jump, single loud boom par poori video ka volume dip, fixed `rms > 0.015` ducking, mono phone-speaker cancellation risk, heavy `float64` RAM usage, aur AAC overshoot true-peak check.
+  - Imported Clipwing Skills repo `skills/skills/real-sfx/` double-nested tha, usmein duplicate `SKILL.md` tha (jo AI skill scanner ko confuse kar sakta tha), aur ~`6 MB` unrelated clutter (`packages/`, `site/`, `.github/`, `hyperframes-to-after-effects/`) pada tha.
+- **Kya kiya:**
+  - `skills/skills/real-sfx` (`6.74 MB`, MIT scripts + **`936` CC0 `uisfx` MP3s**) → `vendor/real-sfx/` shift kiya.
+  - `vendor/real-sfx/SKILL.md` → **`ENGINE_GUIDE.md`** rename kiya; extra clutter folders delete kiye.
+  - `vendor/real-sfx/config.json` ko `library/sfx/` (`tier: "main"`) par point karke `build_index.py` run kiya (`17` SFX indexed).
+  - Naya bridge `scripts/timeline_to_cues.py` banaya: `audio_plan.json` → `real_sfx_cues.json`, `config.json` absolute path auto-sync (100% portable), `voice_stem.wav` (naam mein `"voice"` taaki `--duck-music`/`--voice-safe` sirf speech par trigger ho), `bgm_stem.wav` via `mix_real_audio.py --bgm-only`, aur `uisfx:<name>` support.
+- **Kyun kiya:**
+  - Pro-grade audio mixing engine dobara scratch se likhne ki zaroorat nahi padi (`mix.py` mein fade, `alimiter`, mono fix, peak anchor placement, `--voice-safe`, `-14 LUFS`, AAC overshoot repair already built-in hai).
+  - `vendor/real-sfx/` mein alag rakhne se `editorial-doc-studio` **100% standalone** rehta hai aur kal upstream update aaye to seedha replace ho sakta hai.
 - **DO NOT:**
   - `real-sfx` scripts ko `editorial-doc-studio/scripts/` mein flatten/merge mat karna (internal imports & updates toot jayenge).
   - `hear.py` (~`3.1 GB` model) default workflow mein install mat karna — sirf `build_index.py` (`0 MB`) aur optional `listen.py` (~`45 MB`) kaafi hai.
@@ -136,30 +148,62 @@
 ---
 
 ## 12. Online SFX Policy + `fetch_openverse_sfx.py` (`CC0`/`PDM`/`CC BY` Only)
-- **Change kya tha:** Naya `scripts/fetch_openverse_sfx.py` + `library_db.py emit-credits --sfx` per-SFX license tracking.
-- **Kya kiye:**
-  - **Openverse Audio API (`source=freesound`, zero API key)** se `SFX`, `Ambient`, `Foley`, aur extra `Transitions` search + download + `ffprobe` validation + `429`/5xx backoff retry + `library_db.py add` + auto `build_index.py` refresh!
-  - Optional direct **Freesound API v2** (`--freesound-key` / `FREESOUND_API_KEY`).
-  - Strict license gate: sirf **`CC0`, `PDM`, `CC BY`** (optional `--allow-sa` for `CC BY-SA`). **`CC BY-NC` / `ND` / `Sampling+` / unknown** hard-blocked! (Live research verified Openverse Freesound collection includes `CC BY-NC` tracks.)
-  - `library_db.py emit-credits` & `build_timeline.py`: hardcoded `"Mixkit Free Sound Effects"` hata kar **actually used SFX ke real licenses/attributions** emit karwaye (`Mixkit` grouped, `Openverse/Freesound` individually credited!).
+- **Problem kya aa rhi thi:**
+  - Local DB mein sirf `5` BGM aur `17` Mixkit SFX the — 2–3 videos ke baad saare videos same sound karne lagte.
+  - `real-sfx` sirf local folders padhta hai, uske paas online SFX downloader nahi tha.
+  - Live research se verify hua ki Openverse ke Freesound collection mein `CC0`/`CC BY` ke saath **`CC BY-NC`** (NonCommercial!) tracks bhi aate hain — blind download se YouTube monetization block ho sakta tha.
+  - `library_db.py emit-credits` har SFX ko hardcoded `"Mixkit Free Sound Effects"` bolta tha, chahe wo Openverse/Freesound se aaya ho.
+- **Kya kiya:**
+  - Naya `scripts/fetch_openverse_sfx.py` banaya: Openverse Audio API (`source=freesound`, **zero API key**) + optional Freesound API v2 (`--freesound-key` / `FREESOUND_API_KEY`) se `sfx`, `transition`, `foley`, `ambient` search & download + `ffprobe` check + `429`/5xx backoff retry + `library_db.py add` + auto `build_index.py` refresh.
+  - Strict license filter: sirf **`CC0`, `PDM`, `CC BY`** allow (`--allow-sa` optional); **`NC` / `ND` / `Sampling+` / unknown** hard-blocked.
+  - `library_db.py emit-credits --sfx` + `build_timeline.py`: ab **sirf actually used SFX** ke real license/attribution emit hote hain (`Mixkit` grouped, `Openverse/Freesound` individually credited).
+- **Kyun kiya:**
+  - Script ke hisaab se fresh commercial-safe SFX/ambient/foley bina manual browsing ke local DB mein jama hon aur ek baar save hokar future videos mein reuse hon (Rule #1), bina copyright strike risk ke.
 - **Known Platform Reality (DO NOT scrape / bypass):**
   - **Pixabay Music** & **Mixkit** ke official public audio APIs nahi hain — unse manually browser download karke `library/bgm/` ya `library/sfx/` mein drop karo aur `library_db.py add` se register karo.
 
 ---
 
 ## 13. Phase 1 Production Bug Fixes & Hardening
-- **`scripts/doc_engine.js` (`drawScreenshotSpotlight`):** Fixed `1580×820` (~`2.04:1`) stretching hata kar **aspect-safe crop fitting** lagaya, aur `urlLabel` + `badge` ko **rotated `ctx.save()/rotate()` block ke andar** move kiya (pehle `tilt != 0` par titlebar se alag tairte the!). Narrow crops ke liye `urlBarW` auto-clamp kiya.
-- **`templates/index.html` (`chapterBug`):** Fixed `224px` pill hata kar `measureText(label)` **dynamic width** lagaya (long chapter titles ab bahar nahi nikalte!).
-- **`scripts/init_project.py`:** `chapters/ch00_intro.js` copy par `if not os.path.exists(...)` guard lagaya — re-run karne par edited intro ab overwrite nahi hoga.
-- **`scripts/make_captions.py` (NEW):** `words.json` (ya `--script <plain.txt>`) → clean 1–2 line, overlap-free `captions.js` auto-generator.
-- **`scripts/mix_real_audio.py`:** Added `--bgm-only` stem builder, **`float32` low-RAM buffers**, **lazy SFX loading** (sirf used SFX RAM mein!), **`3.0s` cosine/sine BGM loop crossfade** (hard `np.tile` jump khatam!), **`55ms` SFX fade-out** on `max_dur` cuts (click/pop khatam!), **percentile-adaptive voice ducking threshold**, **`alimiter`**, aur **2-pass linear `loudnorm` (`-14 LUFS`, `-1.5 dBTP`)**.
-- **`scripts/render_parallel.mjs`:**
-  - `pageerror`, `requestfailed`, aur local HTTP `≥ 400` par **fail-fast abort** (silent blank frames khatam!).
-  - SHA-256 **chunk content hash** (`chunk_XXX.mp4.hash`) so code/asset edits auto-invalidate stale chunks.
-  - `--format png` (lossless crisp text/highlighters) + default `--format jpeg --quality 94` (upgraded from `86`).
-  - Pre-concat **audio vs video duration mismatch guard** (`> 1.5s` throws unless `--allow-duration-mismatch`).
-- **`scripts/qa_project.mjs`:** Added `--from-timeline <timeline_master.json>` **shot-midpoint sampling**, HTTP `404` detection, **blank/flat frame auto-detection**, and replaced fragile inline Windows string interpolation with JSON metadata file via `sys.argv[1]`.
-- **`scripts/check_pacing.py`:** Added **internal shot gap/overlap checks** (`> 0.35s`) + chapter start/tail coverage checks (`> 0.5s`).
-- **`scripts/build_timeline.py`:** `sys.executable` fix + voiceover vs timeline duration mismatch warning (`> 1.5s`).
-- **`scripts/capture_screenshots.mjs`:** Nonzero exit on failure, HTTP `≥ 400` & blank-page text check (`< 25 chars`), common cookie-banner auto-hide CSS.
-- **`scripts/verify_mp4.py`:** Removed `-t 120` limit → **full-duration `ebur128=peak=true`** loudness & true-peak check!
+- **Problem kya aa rhi thi (real video defects):**
+  1. `drawScreenshotSpotlight` fixed `1580×820` (`~2.04:1`) box tha — narrow/tall crops stretch hote the, aur `urlLabel` + `badge` rotate restore ke baad draw hone se tilt par browser bar se **alag tairte** dikhte the.
+  2. `templates/index.html` `chapterBug` fixed `224px` box tha — lambe chapter labels bahar cut ho jate the.
+  3. `init_project.py` re-run karne par edited `chapters/ch00_intro.js` bina pooche overwrite ho jata tha.
+  4. `words.json` se `captions.js` banane ka koi script nahi tha (dummy placeholder rehta tha).
+  5. `mix_real_audio.py` mein `max_dur` hard-cut clicks, `np.tile` BGM loop jump, 1-pass `loudnorm`, global peak dip, hardcoded `rms > 0.015` ducking, aur heavy `float64` RAM footprint tha.
+  6. `render_parallel.mjs` `pageerror`/404 par rukta nahi tha (blank/broken frames MP4 mein ja sakte the), stale cached chunks detect nahi karta tha, `jpeg q86` double-compression se text/highlighters par artifacts aate the, aur `-shortest` audio/video mismatch par chupchaap ending kaat deta tha.
+  7. `qa_project.mjs` 16-min video par sirf 12–24 random frames dekhta tha (~85–90% shots unchecked), inline Windows string interpolation fragile tha, aur blank/404 frames auto-flag nahi hote the.
+  8. `check_pacing.py` shot ke beech ke gaps/overlaps nahi pakadta tha; `capture_screenshots.mjs` error par bhi exit `0` karta tha aur cookie banners/blank pages ignore karta tha; `verify_mp4.py` sirf pehle `120s` ka LUFS check karta tha.
+- **Kya kiya & Kyun kiya:**
+  - **`scripts/doc_engine.js` (`drawScreenshotSpotlight`):** Aspect-safe crop fitting + `urlLabel`/`badge` ko rotated transform ke andar shift + `urlBarW` clamp → **tilt par zero detach, zero stretching.**
+  - **`templates/index.html` (`chapterBug`):** `measureText(label)` dynamic width → **lamba title kabhi overflow nahi karta.**
+  - **`scripts/init_project.py`:** `if not os.path.exists(...)` guard on `ch00_intro.js` → **re-run safe.**
+  - **`scripts/make_captions.py` (NEW):** `words.json` (ya `--script <plain.txt>`) → overlap-free 1–2 line `captions.js` → **manual subtitle kaam & placeholder bug khatam.**
+  - **`scripts/mix_real_audio.py`:** `--bgm-only`, `float32` buffers, lazy SFX loading, `3.0s` cosine/sine loop crossfade, `55ms` SFX fade-out, percentile-adaptive ducking, `alimiter` + 2-pass linear `-14 LUFS` → **`real-sfx` ke liye clean BGM stem + safe standalone fallback.**
+  - **`scripts/render_parallel.mjs`:** Fail-fast on `pageerror`/`requestfailed`/HTTP `≥ 400`, SHA-256 chunk cache hash, `--format png` (default `jpeg q94`), pre-concat audio/video duration mismatch guard (`> 1.5s`) → **broken frames, stale chunks, aur clipped endings khatam.**
+  - **`scripts/qa_project.mjs`:** `--from-timeline` shot-midpoint sampling, HTTP `404` + blank/flat frame detection, safe JSON metadata file via `sys.argv[1]` → **har shot inspect hota hai bina blind spots ya Windows quote crashes ke.**
+  - **`scripts/check_pacing.py`:** Internal shot gap/overlap (`> 0.35s`) + chapter start/tail gap (`> 0.5s`) checks → **hidden black gaps timeline level par hi pakde jate hain.**
+  - **`scripts/build_timeline.py`:** `sys.executable` + voiceover duration mismatch warning (`> 1.5s`).
+  - **`scripts/capture_screenshots.mjs`:** Nonzero exit on fail, HTTP `≥ 400`/blank-page check (`< 25 chars`), cookie-banner auto-hide CSS → **failed/empty proof captures chupchaap pass nahi hote.**
+  - **`scripts/verify_mp4.py`:** `-t 120` hata kar full-duration `ebur128=peak=true` check → **poori video ki loudness & true peak verify hoti hai.**
+- **Verified:** End-to-end scratch smoke test (`init_project.py` overwrite guard, `make_captions.py`, `timeline_to_cues.py --run` → `final -14.0 LUFS / -5.8 dBTP`, `qa_project.mjs --from-timeline` → `Errors: 0`, `generate_credits.py` → `Warnings: 0`).
+
+---
+
+## 14. Visual Direction Upgrade: 4 Mood Color Grades + Off-White Polish + `Camera2D` Rig v2 (`doc_engine.js`)
+- **Problem kya aa rhi thi:**
+  - Alag-alag Wikimedia scans, bright modern photos aur blinding `#FFFFFF` screenshots mein koi common cinema tone nahi tha → video alag-alag sources ka collage lagta tha.
+  - Har frame par live `ctx.filter = "blur(...)"` CPU headless Chromium ko bohot slow kar deta tha, aur film dust sirf `12` basic white dots the.
+  - Camera logic har helper mein bikhra hua tha: kisi city/face par exact zoom (`target`) karne ke liye manual `x/y` math karna padta tha, pan/tilt par khali kinare (black edges) dikhne ka risk tha, koi `kenBurns` preset ya slow-mo `timeRamp` helper nahi tha, aur `impactShake` camera ke bahar alag se laga hua tha.
+- **Kya kiya:**
+  - **4 Mood Color Grades (`COLOR_GRADES`, `gradeFilter()`, `applyColorGrade()`):** `archival_history` (warm sepia + faded blacks), `crisis_tension` (teal shadows + amber highlights), `modern_india_data` (crisp warm editorial paper), `editorial_night` (deep charcoal + rich contrast).
+  - **Cached Film Grain (`drawFilmGrain()`):** Ek baar `256×256` deterministic grain tile build karke 16fps par shift (`createPattern`) — organic 35mm texture, zero per-frame noise loop.
+  - **Off-White Screenshot Polish (`drawScreenshotSpotlight`):** `#FFFFFF` ki jagah warm `#F6F2E8` card + subtle multiply paper wash (`paperTint: true`) + **cached half-res blur backdrop** (`bgBlur` via `getBlurredImage`).
+  - **Cached Blur & Rack Focus (`getBlurredImage()`, `drawRackFocus()`):** `WeakMap`-cached half-res offscreen blur canvases → smooth sharp↔blur focus pulls (`0..1`).
+  - **Unified `Camera2D` Rig v2 (`evalCameraPath()`, `clampCameraToFrame()`, `kenBurns()`, `timeRamp()`, `withCamera()`, `camLayer()`):** Keyframed `{ t, x, y, target: [tx, ty], zoom, tilt, focus, ease }` paths, rotation-safe edge clamping (`clamp: true`), 1-line `kenBurns()` presets, deterministic `timeRamp()` slow-mo/speed-ramp curve, breathing (`breath`, zoom hamesha `≥` keyframe zoom — v1 QA mein `z=0.99` pakda & fix kiya!), integrated `hitTimes`/`shakeAmp` shake inside `withCamera()`, safe `try/finally` transform, aur multi-layer parallax (`depth`).
+- **Kyun kiya:**
+  - Sab photos/screenshots ek hi documentary camera se shoot hue lagein, fast CPU rendering bani rahe, aur complex camera moves (Delhi → Shanghai pan, rack focus, parallax, Ken Burns) 2–3 lines mein bina black-edge bugs ke likhe ja sakein.
+- **Verified & DO NOT:**
+  - Visual QA contact sheets pass (`Errors: 0`), including neon-magenta `#FF00FF` leak test (`0` exposed edge pixels across `target` + `tilt: 0.06` + `breath: 1.2` + `clamp: true`).
+  - **DO NOT** revert to per-frame `ctx.filter = "blur(...)"` — CPU FPS collapse ho jata hai; hamesha `getBlurredImage()` / `drawRackFocus()` use karo.
+  - Heavy `hitTimes` shake (`±14px`) wale full-bleed shots par `zoom ≥ 1.04` rakho taaki shake ke dauran kinare na dikhein.

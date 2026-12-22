@@ -59,6 +59,10 @@
 | `drawLineChart` | Animated multi-series line/area chart with grid ticks and live trailing value badges. | Time-series growth, debt jumps, population explosions. |
 | `drawChapterCard` | Full-screen chapter opener over drifting desaturated photo or charcoal plate. | 3–5s openers between major documentary acts. |
 | `drawHeader` | Consistent editorial mono kicker + bold display title header block. | Top-left header on chart/diagram/map slides. |
+| `COLOR_GRADES / applyColorGrade / gradeFilter` | 4 cohesive documentary mood grades (`archival_history`, `crisis_tension`, `modern_india_data`, `editorial_night`) with faded shadow lift, split-tone wash, vignette, leak & cached 16fps film grain. | Apply `gradeFilter(mood)` to photos and `applyColorGrade(ctx, mood, t)` over full scenes so all archival/modern media share one cinema tone. |
+| `drawFilmGrain` | Cached 256×256 deterministic monochrome film-grain pattern shifted at 16fps (ultra-fast on CPU). | Subtle organic 35mm texture on top of flat plates/photos. |
+| `getBlurredImage / drawRackFocus` | WeakMap-cached half-res blurred image helper + smooth sharp↔blurred focus-pull crossfade (zero per-frame blur cost). | Backdrops behind cards/screenshots & cinematic rack-focus pulls (`focusAmount: 0..1`). |
+| `evalCameraPath / clampCameraToFrame / kenBurns / timeRamp / withCamera / camLayer` | Unified deterministic `Camera2D` v2 rig: keyframed `x/y/zoom/tilt/focus` + `target: [tx, ty]` lookAt, rotation-safe edge clamping (`clamp: true`), handheld breathing, 1-line `kenBurns()` presets, `timeRamp()` slow-mo/speed-ramp curve, integrated `hitTimes` shake, and multi-layer parallax (`depth`). | Smooth A→B documentary camera moves, target zooms onto map cities/faces, Ken Burns stills, zero-black-edge clamps, and 2.5D depth stacks. |
 
 ## 4. Official Map Vectors (`assets/`)
 
