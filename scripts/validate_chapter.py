@@ -336,6 +336,8 @@ def main():
 
     # 4. Facts check
     facts_data = load_json_opt(os.path.join(work_dir, f"facts_{ch_id}.json"))
+    if args.strict_facts and not facts_data:
+        errs.append(f"Missing fact file for {ch_id}")
     if facts_data:
         rows = facts_data.get("facts") or []
         nc = sum(1 for r in rows if str(r.get("status", "")).lower() != "verified")

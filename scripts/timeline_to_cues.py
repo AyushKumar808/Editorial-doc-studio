@@ -234,6 +234,8 @@ def refresh_credits_from_resolved(proj: str, plan: dict, resolved_path: str, cat
 
 def run_verify(resolved_path: str, sfx_track: str, strict: bool):
     if not (os.path.exists(resolved_path) and os.path.exists(sfx_track)):
+        if strict:
+            raise SystemExit("Missing real-sfx verification outputs")
         return
     proc = subprocess.run(
         [sys.executable, os.path.join(REAL_SFX_SCRIPTS, "verify.py"), resolved_path, sfx_track, "--json"],
@@ -242,6 +244,8 @@ def run_verify(resolved_path: str, sfx_track: str, strict: bool):
     try:
         data = json.loads(proc.stdout)
         rows = data.get("rows") or []
+        if strict and (not rows or proc.returncode):
+            raise SystemExit("real-sfx verification failed or returned no cues")
         missing = sum(1 for r in rows if r.get("present") is False)
         bad = data.get("bad") or []
         peak_db = float(data.get("peak_db", -99.0))
@@ -255,7 +259,7 @@ def run_verify(resolved_path: str, sfx_track: str, strict: bool):
             raise SystemExit(1)
     except json.JSONDecodeError:
         print(f"VERIFY: exit={proc.returncode} (non-JSON output)")
-        if strict and proc.returncode != 0:
+        if strict:
             raise SystemExit(1)
 
 
@@ -289,6 +293,8 @@ def run_critique_compact(proj: str, resolved_path: str, sfx_track: str, strict: 
         if strict and verdict != "PASS":
             raise SystemExit(1)
     else:
+        if strict:
+            raise SystemExit("Could not read real-sfx critique")
         print(f"CRITIQUE: exit={proc.returncode} (report={os.path.basename(out_md)})")
 
 
@@ -322,6 +328,13 @@ def main():
     args = p.parse_args()
 
     proj = os.path.abspath(args.project)
+    if args.run and args.video and not (args.out_audio or "").endswith(".preview.mp4"):
+        from pathlib import Path
+        dst = Path(args.out_audio or ".").resolve()
+        audit = dst.parent / "audit.json"
+        if (dst.name != "candidate.mp4" or dst.parent.parent != Path(proj) / ".studio"
+                or not audit.is_file() or not json.loads(audit.read_text("utf8"))["gates"]["render"]["passed"]):
+            raise SystemExit("Use pipeline.py run or --out-audio name.preview.mp4 for drafts")
     plan_path = os.path.join(proj, "audio_plan.json")
     if not os.path.exists(plan_path):
         raise SystemExit(f"Missing {plan_path} — run scripts/build_timeline.py first.")
@@ -385,6 +398,8 @@ def main():
 
     if missing:
         uniq = sorted(set(missing))
+        if args.strict_verify:
+            raise SystemExit(f"Missing SFX: {uniq}")
         print(f"WARN: Missing SFX in DB (fetch via fetch_openverse_sfx.py): {', '.join(uniq)}", file=sys.stderr)
 
     base_audio = [{"file": voice_stem.replace("\\", "/"), "keep_level": True}]

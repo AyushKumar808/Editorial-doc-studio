@@ -84,7 +84,7 @@ def main():
     # Photos
     unused_ids = []
     md.append("\n## Archival & Editorial Images\n")
-    yt.append("Archival Photos (Wikimedia Commons / Public Domain / CC):")
+    yt.append("Editorial media and reconstructions:")
     for a in assets.get("assets", []):
         aid = a.get("id", "")
         if code_blob is not None:
@@ -99,8 +99,12 @@ def main():
         if UNSAFE_RE.search(lic):
             warnings.append(f"IMAGE WARNING: '{aid}' has unsafe license '{lic}'!")
         title_clean = (a.get("title") or aid).replace("File:", "")
-        md.append(f"- `{aid}` — {title_clean} | {a.get('artist')} | **{lic}** | {a.get('source_page')}")
-        yt.append(f"- {title_clean} — {a.get('artist')} ({lic})")
+        md.append(f"- `{aid}` — {title_clean} | {a.get('artist')} | **{lic}** | {a.get('source_page') or a.get('kind','original')}")
+        origin = a.get("source_page") or a.get("kind", "original")
+        details = f"{origin} {a.get('license_url') or ''}".strip()
+        yt.append(f"- [{a.get('kind', 'image')}] {title_clean} — {a.get('artist')} ({lic}) {details}")
+        if a.get("license_url"):
+            md.append("  " + a["license_url"])
 
     if unused_ids:
         md.append(f"\n> **Unused Manifest Assets (not referenced in scanned code):** `{', '.join(unused_ids)}`\n")
@@ -117,6 +121,8 @@ def main():
     print(f"Credits written: {args.out_md} & {args.out_yt} | Warnings: {len(warnings)}")
     for w in warnings:
         print("  !", w)
+    if warnings:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

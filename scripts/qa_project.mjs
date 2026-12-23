@@ -11,6 +11,7 @@
  *   - Saves: `qa_report.json` (full details), compact `qa_sheet_*.jpg` (1 mid frame/shot, 4x4 overview),
  *            and `qa_flagged_*.jpg` (960x540 red/amber-boxed crops ONLY for flagged frames).
  */
+import { screenProbe } from "./screen_probe.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -227,6 +228,10 @@ try {
 
   const dur = await page.evaluate(() => window.DUR || (window.EXPLAINER_META && window.EXPLAINER_META.duration) || 12);
   const { samples, shotCount, cutTimes } = buildSamples({ timesArg, fromTlPath, count, dur, sampleMode });
+  const evidence = [];
+  const registry = args.includes("--evidence")
+    ? await page.evaluate(async () => (await import("./assets_registry.js")).ASSET_FILES)
+    : null;
   const hasReadcheck = await page.evaluate(() => typeof window.__EXPLAINER_READCHECK__ === "function");
 
   fs.mkdirSync(framesDir, { recursive: true });
@@ -238,6 +243,9 @@ try {
 
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i];
+    if (registry) {
+      evidence.push(await page.evaluate(screenProbe, { time: Math.round(s.t*24)/24, files:registry }));
+    }
     const evalRes = await page.evaluate((tt) => {
       const rc = typeof window.__EXPLAINER_READCHECK__ === "function"
         ? window.__EXPLAINER_READCHECK__(tt)
@@ -410,7 +418,7 @@ try {
     warn_readcheck_issues: warnCount,
     blank_error: blankErr,
     errors,
-    findings: reportRows,
+    findings: reportRows, evidence,
   };
   const reportPath = path.join(outDir, "qa_report.json");
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), "utf-8");

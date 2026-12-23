@@ -131,10 +131,10 @@ def main():
     print(f"editorial-doc-studio doctor | {platform.system()} {platform.release()} | Python {sys.version.split()[0]}")
 
     # 1. Python version & packages
-    if sys.version_info >= (3, 9):
+    if sys.version_info >= (3, 10):
         ok(f"Python {sys.version.split()[0]} ({sys.executable})")
     else:
-        fail(f"Python >= 3.9 required (found {sys.version.split()[0]})")
+        fail(f"Python >= 3.10 required (found {sys.version.split()[0]})")
 
     for mod, pip_name in (("numpy", "numpy"), ("PIL", "Pillow"), ("whisper", "openai-whisper"), ("torch", "torch")):
         if importlib.util.find_spec(mod) is not None:

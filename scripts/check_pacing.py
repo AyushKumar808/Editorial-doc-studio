@@ -78,10 +78,8 @@ def check_chapter(cid: str, start: float, end: float, shots: list[dict], bridge_
 
     media_placements = 0
     for s in shots:
-        kind = (s.get("kind") or "").lower()
-        mids = s.get("media_ids") or []
-        if mids or kind in ("photo", "screenshot", "split_photo", "tear_wipe"):
-            media_placements += max(1, len(mids)) if mids else 1
+        # Planning estimate only. V2 production re-counts visible, sourced images.
+        media_placements += len(set(s.get("media_ids") or []))
     media_pm = media_placements / mins
 
     # Avg cut floor + ceiling
@@ -121,7 +119,7 @@ def check_chapter(cid: str, start: float, end: float, shots: list[dict], bridge_
 
     # Real media floor
     if media_pm < cfg["min_media_pm"]:
-        errs.append(f"[{cid} ({mode})] Real media {media_pm:.1f}/min < {cfg['min_media_pm']:.1f}/min (needs more proof/photos!)")
+        errs.append(f"[{cid} ({mode})] Declared media {media_pm:.1f}/min < {cfg['min_media_pm']:.1f}/min (needs more proof/photos!)")
 
     # Anti-monotony: no 3+ identical consecutive layouts
     streak = 1

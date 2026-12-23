@@ -19,7 +19,7 @@ const getOpt = (args, f, d = null) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
 
-const NON_VISUAL_DIRS = new Set(["_chunks", "qa", "input", "work", "__pycache__", "real-sfx"]);
+const NON_VISUAL_DIRS = new Set([".studio", "_chunks", "qa", "input", "work", "__pycache__", "real-sfx"]);
 const NON_VISUAL_FILES = new Set([
   "facts_master.json", "audio_plan.json", "audio_credits.json",
   "real_sfx_cues.json", "bgm_map.json", "storyboard_spine.json",
@@ -132,12 +132,22 @@ async function renderChunk({ browser, baseUrl, urlPath, aspect, fps, idx, t0, t1
 
 const args = process.argv.slice(2);
 if (!args.length || args.includes("--help")) {
-  console.log("Usage: node render_parallel.mjs <html-path> --out final.mp4 [--audio mix.wav] [--fps 24] [--chunk 60] [--workers 4] [--format png|jpeg] [--quality 94] [--crf 20] [--only 0,1] [--force]");
+  console.log("Usage: node render_parallel.mjs <html-path> --out name.preview.mp4 [--audio mix.wav] [--fps 24] [--chunk 60] [--workers 4] [--format png|jpeg] [--quality 94] [--crf 20] [--only 0,1] [--force]");
   process.exit(0);
 }
 const target = args[0];
 const projDir = path.dirname(path.resolve(target));
 const outMp4 = path.resolve(getOpt(args, "--out", "out/final.mp4"));
+// Prevent accidental standalone delivery. The trusted publisher enforces approval.
+if (!outMp4.endsWith(".preview.mp4")) {
+  const dir = path.dirname(outMp4);
+  const audit = path.join(dir, "audit.json");
+  if (path.dirname(dir) !== path.join(projDir, ".studio") ||
+      path.basename(outMp4) !== "silent.mp4" || !fs.existsSync(audit) ||
+      JSON.parse(fs.readFileSync(audit,"utf8")).gates?.visual?.passed !== true) {
+    throw Error("Production render requires pipeline.py run. For drafts use --out name.preview.mp4");
+  }
+}
 const audioPath = getOpt(args, "--audio");
 const aspect = getOpt(args, "--aspect", "16:9");
 const fps = Number(getOpt(args, "--fps", "24"));

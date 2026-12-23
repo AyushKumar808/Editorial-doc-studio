@@ -499,3 +499,10 @@
 - **Verified & DO NOT:**
   - Verified: `py_compile` clean (`init_project.py`, `fetch_openverse_sfx.py`, `doctor.py`), `doctor.py` → `0 fail | 0 warn`, `git check-ignore` confirmed `uisfx` NOT ignored while `/node_modules/` and `vendor/real-sfx/config.json` ARE ignored.
   - **DO NOT** replace `/node_modules/` with bare `node_modules/` in `.gitignore` (would drop tracked `vendor/real-sfx/vendor/node_modules/uisfx/` MP3s!), **DO NOT** commit `vendor/real-sfx/config.json` or `library_index.json` with machine paths, and **DO NOT** revert `sys.executable` back to `"python"`.
+
+## 30. V2 production controller and independent release
+
+- **Problem kya aa rhi thi** — A draft could pass pacing by declaring a photo or padding media_ids. Unreviewed fact rows, a fallback mix, silent QA omissions and stale exports could look finished.
+- **Kya kiya** — Added pipeline.py, production_rules.json, studio/, data-bound source receipts, fresh remote rechecks, Canvas image suppression samples, audio critique and stream assertions, per-run audit records, a separate publish.py and regression tests. Legacy standalone renders use the .preview.mp4 suffix. All production paths use fresh run directories.
+- **Kyun kiya** — Static manifests, declarations and screenshots alone are insufficient. Multiple independent observations narrow the gap. A trusted reviewer must still check context, rights, the full video and exceptions. External key custody and protected publishing permissions matter.
+- **Verified & DO NOT** — Regression tests cover missing inputs, unverified facts, tampered media, hidden images, blocked render shortcuts and withheld or altered signatures. Tested real Commons re-fetch, an Archives page, live six-second 1080p output with a synthetic test tone and a separate short Whisper run. The legacy India–China project was blocked before render. Do not distribute private signing material or generated config/index files. Never present a review candidate as a signed release.

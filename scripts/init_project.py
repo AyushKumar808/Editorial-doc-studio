@@ -11,6 +11,7 @@ Automates ALL repeatable boilerplate so the AI goes straight to research & story
 """
 
 import argparse
+import html
 import json
 import os
 import shutil
@@ -52,7 +53,9 @@ def main():
 
     # index.html from standalone template
     tpl = open(os.path.join(TEMPLATES, "index.html"), "r", encoding="utf-8").read()
-    tpl = tpl.replace("__TITLE__", args.title).replace("__DURATION__", f"{dur:.2f}").replace("__SLUG__", slug)
+    tpl = tpl.replace("__DURATION__", f"{dur:.2f}").replace('"__SLUG__"', json.dumps(slug))
+    tpl = tpl.replace('"__TITLE__"', json.dumps(args.title).replace("<", r"\u003c"))
+    tpl = tpl.replace("__TITLE__", html.escape(args.title))
     with open(os.path.join(proj, "index.html"), "w", encoding="utf-8") as f:
         f.write(tpl)
 

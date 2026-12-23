@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "min_real_screen_fraction": 0.60,
+  "max_ai_screen_fraction": 0.20,
+  "max_shots_per_source": 2,
+  "min_visible_pixel_fraction": 0.06,
+  "proof_pages_per_minute": 2,
+  "max_static_seconds": 5,
+  "min_caption_coverage": 0.85,
+  "max_caption_chars": 90,
+  "max_duration_error_seconds": 0.12,
+  "target_lufs": -14,
+  "lufs_tolerance": 1,
+  "max_true_peak_db": -1,
+  "width": 1920,
+  "height": 1080,
+  "fps": 24
+}

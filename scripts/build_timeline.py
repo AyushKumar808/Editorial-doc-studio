@@ -409,7 +409,7 @@ def main():
                 by_id[a["id"]] = a
         with open(os.path.join(proj, "assets_manifest.json"), "w", encoding="utf-8") as f:
             json.dump({"assets": list(by_id.values())}, f, indent=2, ensure_ascii=False)
-        print(f"MANIFEST MERGED: {len(by_id)} unique verified assets")
+        print(f"MANIFEST MERGED: {len(by_id)} unique declared assets")
 
     # 7. Auto-generate chapters_registry.js & used-only assets_registry.js (zero manual index.html wiring!)
     reg_warns, n_ch_reg, n_assets_reg = write_registries(proj, chapters, all_shots)

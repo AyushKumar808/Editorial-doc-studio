@@ -16,3 +16,10 @@ __pycache__/
 .env.*
 .DS_Store
 Thumbs.db
+
+# Reviewer trust is installed independently on the release host.
+/reviewer.pem
+*.key
+*.sig
+.studio/
+.ruff_cache/

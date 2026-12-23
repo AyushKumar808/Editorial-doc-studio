@@ -1,7 +1,7 @@
 {
   "name": "editorial-doc-studio",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Portable dependency manifest for editorial-doc-studio headless rendering and screenshot capture.",
   "type": "module",
   "dependencies": {

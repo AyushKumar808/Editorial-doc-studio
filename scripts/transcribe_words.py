@@ -5,6 +5,7 @@ Sets temperature=0.0 & condition_on_previous_text=False to prevent Hindi/Hinglis
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -142,7 +143,11 @@ def main():
             os.rmdir(tmp_dir)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    payload = {"duration": round(dur, 3), "language": args.lang, "segments": all_segs, "words": all_words}
+    h = hashlib.sha256()
+    with open(args.audio, "rb") as af:
+        for block in iter(lambda: af.read(1048576), b""):
+            h.update(block)
+    payload = {"audio_sha256": h.hexdigest(), "model": args.model, "duration": round(dur, 3), "language": args.lang, "segments": all_segs, "words": all_words}
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 

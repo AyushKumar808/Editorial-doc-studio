@@ -32,9 +32,10 @@ def main():
 
     # Full-duration integrated loudness & true-peak check (summary only — no per-frame spam!)
     eb = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-i", args.mp4, "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
+        ["ffmpeg", "-hide_banner", "-xerror", "-i", args.mp4, "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
         capture_output=True, text=True,
     )
+    eb.check_returncode()
     sum_idx = eb.stderr.rfind("Summary:")
     eb_lines = eb.stderr[sum_idx:].splitlines() if sum_idx >= 0 else eb.stderr.splitlines()
     for line in eb_lines:

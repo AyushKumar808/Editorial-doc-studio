@@ -8,6 +8,7 @@ Writes `assets_manifest.json` (author, license, URL, credit line) + numbered `as
 """
 
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -86,7 +87,13 @@ def fetch_candidates_for_item(item: dict) -> list[dict]:
     min_w = int(item.get("min_width", 500))
     out = []
 
-    if mode == "wikipedia_article":
+    if mode == "commons_title":
+        info = fetch_json("https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({
+            "action":"query","format":"json","titles":q,"prop":"imageinfo",
+            "iiprop":"url|size|mime|extmetadata","iiurlwidth":"1500",
+        }))
+        pages = list(info.get("query", {}).get("pages", {}).values())
+    elif mode == "wikipedia_article":
         d = fetch_json("https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
             "action": "query", "format": "json", "titles": q,
             "prop": "pageimages|images", "piprop": "thumbnail", "pithumbsize": "1500", "imlimit": "12",
@@ -180,6 +187,8 @@ def main():
 
     for item in cfg.get("items", []):
         aid = item["id"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", aid):
+            raise ValueError("Unsafe asset id")
         # Rule #1: NEVER re-download if asset already exists locally (unless --force)
         if not args.force:
             existing_file = None
@@ -209,6 +218,8 @@ def main():
             ext = ".png" if ".png" in pick["url"].lower().split("?")[0] else ".jpg"
             dst = os.path.join(args.out_dir, f"{aid}{ext}")
             sz = download_image(pick["url"], dst)
+            with open(dst, "rb") as downloaded:
+                sha = hashlib.sha256(downloaded.read()).hexdigest()
             with Image.open(dst) as im:
                 iw, ih = im.size
             entry = {
@@ -220,7 +231,10 @@ def main():
                 "license": pick["license"],
                 "license_url": pick["license_url"],
                 "source_page": pick["source_page"],
+                "download_url": pick["url"], "kind": "photo", "sha256": sha,
             }
+            with open(os.path.join(args.out_dir, aid + ".receipt.json"), "w", encoding="utf-8") as rec:
+                json.dump({"method": "commons", **entry}, rec, ensure_ascii=False, indent=2)
             manifest["assets"].append(entry)
             preview_items.append((aid, dst, pick["license"]))
             print(f"[OK] {aid} ({iw}x{ih}, {pick['license']}) -> {entry['file']}", flush=True)

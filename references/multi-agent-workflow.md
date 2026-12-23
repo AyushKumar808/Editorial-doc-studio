@@ -20,20 +20,19 @@ Give each worker **ONLY** `work/chXX/brief_chXX.md` (contains its slice, spine e
 - Worker owns **only** `projects/<slug>/work/chXX/` (+ its `chapters/chXX.js`).
 - Never edit `assets_manifest.json`, `facts_master.json`, `timeline_master.*`, `audio_plan.json`, `index.html`, or `library/catalog.json`.
 - Missing reusable BGM/SFX? Report to Main Director (never call `library_db.py add`).
-- Always pass `--existing-manifest projects/<slug>/assets_manifest.json` to `fetch_licensed_assets.py`.
+- Author public source configs and let the director run `pipeline.py collect` once across chapters.
 
 **Required Worker Outputs:**
 - `facts_chXX.json` (via `extract_facts.py`; audio-vs-screenshot conflicts → `NEEDS_CHECK`)
 - `manifest_chXX.json` + `assets_preview_chXX.jpg`
 - `timeline_chXX.json` (`shots`, `flash`, `shake`, `sfx`, `bridge_sfx`, optional `ambient`)
 - `chapters/chXX.js` (100% custom editorial scenes matching spine `opening_plate` / `closing_plate`)
-- Must exit `0` from 1-command check: `validate_chapter.py --project projects/<slug> --chapter chXX`.
+- Must exit `0` from 1-command check: `validate_chapter.py --project projects/<slug> --chapter chXX --strict-facts`.
 
-## Layer 3 · Merge & QA (Main Director)
-- Visually inspect each `assets_preview_chXX.jpg`; resolve `NEEDS_CHECK` facts (ask user only on genuine conflicts).
-- Run `build_timeline.py --project projects/<slug>` (merges `timeline_master.*`, `audio_plan.json`, `audio_credits.json`, `facts_master.json`, deduplicated `assets_manifest.json`).
-- Run `qa_project.mjs --pacing timeline_master.json --from-timeline timeline_master.json` (`0` errors + pacing PASS; inspect `qa_flagged_*.jpg` + overview `qa_sheet_*.jpg`).
+## Layer 3 · Main director
 
-## Layer 4 · Silent Render → `real-sfx` Mux & Credits (Main Director)
-- Render silent `0 → end` `final_silent.mp4` via `render_parallel.mjs` (no `--audio`).
-- Mux ONE continuous `0 → end` `-14 LUFS` master via `timeline_to_cues.py --project ... --video final_silent.mp4 --out-audio final_1080p.mp4 --run` (enables AAC `256k` overshoot repair, `verify.py`, compact `critique.py`, and resolved credits sync), verify via `verify_mp4.py` + `verify_sheet.jpg`, then run `generate_credits.py --scan-dir --used-only` (`0` warnings).
+Resolve conflicting evidence, inspect licences and source images, then use `python pipeline.py check --project projects/film`. Follow [production.md](production.md). Correct every failure before building.
+
+## Layer 4 · Build and independent release
+
+Run `python pipeline.py run --project projects/film` for full QA, fresh render, real-sfx, credits and playback. Review the latest evidence. Hand off a passing candidate under [release.md](release.md).

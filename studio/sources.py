@@ -1,0 +1,171 @@
+"""Re-observe source records in a fresh directory before running authored scenes."""
+
+import hashlib
+import ipaddress
+import socket
+from urllib.parse import urlsplit
+from PIL import Image, ImageChops, ImageStat
+
+from .common import SCRIPTS, command, read, write, require
+from .editorial import receipt, manifests, norm
+from fetch_licensed_assets import _http_get, fetch_candidates_for_item
+
+
+def recheck_photo(a):
+    choices = fetch_candidates_for_item(dict(mode="commons_title", query=a["title"], min_width=1))
+    matches = [
+        r
+        for r in choices
+        if all(r[k] == a[k] for k in ("title", "artist", "license", "license_url", "source_page"))
+        and r["url"] == a["download_url"]
+    ]
+    require(matches, f"{a['id']}: Commons metadata changed or unavailable")
+    require(
+        hashlib.sha256(_http_get(matches[0]["url"])).hexdigest() == a["sha256"],
+        f"{a['id']}: downloaded bytes differ from Commons",
+    )
+
+
+def compare_capture(first, second):
+    with Image.open(first) as a, Image.open(second) as b:
+        require(a.size == b.size, "Screenshot viewport changed")
+        delta = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
+        # Permit small dynamic differences, reject replaced documents.
+        require(
+            max(ImageStat.Stat(delta).mean) < 6, f"{first.name}: screenshot differs from fresh capture"
+        )
+
+
+def live(p, out, report, metrics):
+    used = report["gates"]["assets"]["metrics"]["media"]
+    evidence = report["gates"]["research"]["metrics"]["evidence"]
+    sources = {r["source_id"] for r in evidence}
+    records = manifests(p)
+    photos = 0
+    for key in used:
+        a = records[key]
+        if a["kind"] == "photo":
+            recheck_photo(a)
+            photos += 1
+        elif a["kind"] == "screenshot":
+            require(key in sources, f"{key}: on-screen proof needs a fact linked by source_id")
+            sources.add(key)
+    groups = {}
+    for key in sorted(sources):
+        rec = receipt(p, key)
+        u = urlsplit(rec["source_page"])
+        require(
+            u.port in (None, 443)
+            and not u.password
+            and all(
+                ipaddress.ip_address(addr[4][0]).is_global
+                for addr in socket.getaddrinfo(u.hostname, 443)
+            ),
+            f"{key}: source must be a public HTTPS page",
+        )
+        vp = rec.get("viewport", {})
+        group = (vp.get("width", 1280), vp.get("height", 800), vp.get("scale", 1.5))
+        opts = rec.get("options", {})
+        groups.setdefault(group, []).append(
+            dict(
+                id=key,
+                url=rec["source_page"],
+                scroll_y=opts.get("scroll_y", 0),
+                wait_ms=opts.get("wait_ms", 1200),
+                clean_wikipedia=opts.get("clean_wikipedia", True),
+            )
+        )
+    for i, ((w, h, dpr), pages) in enumerate(groups.items()):
+        cfg = out / f"capture-{i}.json"
+        write(cfg, dict(viewport=dict(width=w, height=h, scale=dpr), pages=pages))
+        command(
+            "node",
+            SCRIPTS / "capture_screenshots.mjs",
+            "--config",
+            cfg,
+            "--out-dir",
+            out / "recapture",
+            "--no-targets",
+            log=out / f"capture-{i}.log",
+        )
+    for key in sorted(sources):
+        fresh = read(out / "recapture" / f"{key}.receipt.json")
+        require(fresh["final_url"] == receipt(p, key)["final_url"], f"{key}: destination changed")
+        if key in used:
+            compare_capture(p / "assets" / f"{key}.png", out / "recapture" / f"{key}.png")
+        for r in evidence:
+            if r["source_id"] == key:
+                require(
+                    norm(r["quote"]) in norm(fresh["text"]), f"{r['id']}: quote missing from live page"
+                )
+    metrics.update(pages=len(sources), photos=photos)
+
+
+def collect(p):
+    """Acquire from existing project or per-chapter configs without overwriting authored manifests."""
+    import sys
+    from .common import safe_id
+
+    for c in read(p / "storyboard_spine.json")["chapters"]:
+        cid = safe_id(c["chapter"])
+        folder = p / "work" / cid
+        cfg = folder / f"asset_requests_{cid}.json"
+        pages = folder / f"screenshots_{cid}.json"
+        if cid == "ch00":
+            if not cfg.exists():
+                cfg = p / "asset_requests.json"
+            if not pages.exists():
+                pages = p / "screenshots.json"
+        mf = folder / f"manifest_{cid}.json"
+        photos = read(cfg)["items"] if cfg.exists() else []
+        requests = read(pages)["pages"] if pages.exists() else []
+        if not photos and not requests:
+            continue
+        current = read(mf) if mf.exists() else {"assets": []}
+        assets = {a["id"]: a for a in current["assets"]}
+        if (
+            cid == "ch00"
+            and not mf.exists()
+            and (p / "assets_manifest.json").exists()
+            and not any((p / "work").glob("*/manifest_*.json"))
+        ):
+            assets.update({a["id"]: a for a in read(p / "assets_manifest.json")["assets"]})
+        ids = [safe_id(x["id"]) for x in photos + requests]
+        require(len(ids) == len(set(ids)), f"{cid}: duplicate requested id")
+        if photos:
+            result = folder / "downloads.json"
+            print(
+                command(
+                    sys.executable,
+                    SCRIPTS / "fetch_licensed_assets.py",
+                    "--config",
+                    cfg,
+                    "--out-dir",
+                    p / "assets",
+                    "--manifest",
+                    result,
+                    "--existing-manifest",
+                    mf,
+                    "--preview",
+                    folder / "assets_preview.jpg",
+                )
+            )
+            downloaded = read(result)
+            require(not downloaded.get("skipped"), f"{cid}: failed downloads. Inspect {result}")
+            assets.update({a["id"]: a for a in downloaded["assets"]})
+        if requests:
+            print(
+                command(
+                    "node",
+                    SCRIPTS / "capture_screenshots.mjs",
+                    "--config",
+                    pages,
+                    "--out-dir",
+                    p / "assets",
+                )
+            )
+            for pg in requests:
+                if pg.get("license"):
+                    assets[pg["id"]] = read(p / "assets" / (pg["id"] + ".asset.json"))
+        write(mf, dict(assets=list(assets.values())))
+        print("Updated", mf)

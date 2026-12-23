@@ -8,6 +8,7 @@
  * — works on ANY site, color, or dark-mode chart! (`measure_highlights.py` stays
  * available as fallback for `<canvas>` charts or cross-origin iframes.)
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { launchHeadlessBrowser } from "../vendor/browser.mjs";
@@ -231,6 +232,7 @@ try {
   for (const pg of cfg.pages || []) {
     const page = await ctx.newPage();
     try {
+      if (!/^[a-zA-Z0-9_-]+$/.test(pg.id || "")) throw Error("Invalid source id");
       assertHttpUrl(pg.url);
       const resp = await page.goto(pg.url, { waitUntil: "domcontentloaded", timeout: 30000 });
       if (resp && resp.status() >= 400) {
@@ -252,7 +254,18 @@ try {
       const txtLen = await page.evaluate(() => (document.body?.innerText || "").trim().length);
       if (txtLen < 25) throw new Error(`Blank/empty page text (${txtLen} chars)`);
       const dst = path.join(outDir, `${pg.id}.png`);
-      await page.screenshot({ path: dst, type: "png" });
+      const pixels = await page.screenshot({ path: dst, type: "png" });
+      const entry = { id:pg.id, file:pg.id+".png", kind:"screenshot", source_page:pg.url,
+        title:pg.title || await page.title(), artist:pg.artist || "", license:pg.license || "",
+        license_url:pg.license_url || "", sha256:createHash("sha256").update(pixels).digest("hex") };
+      fs.writeFileSync(path.join(outDir, pg.id+".receipt.json"), JSON.stringify({
+        ...entry, method:"browser", viewport:vp,
+        options:{scroll_y:pg.scroll_y, wait_ms:pg.wait_ms, clean_wikipedia:pg.clean_wikipedia}, final_url:page.url(), text:await page.locator("body").innerText()
+      },null,2));
+      if (pg.license) {
+        const fp=path.join(outDir,pg.id+".asset.json");
+        fs.writeFileSync(fp,JSON.stringify(entry,null,2));
+      }
 
       if (!noTargets && pg.targets !== false) {
         const tgt = await extractDomTargets(page, pg, defaultScale);

@@ -1,6 +1,6 @@
 # Project Config & Chapter Schemas
 
-Minimal valid shapes consumed by `scripts/`. Starters live in `templates/` (`storyboard_spine.json`, `timeline_chXX.json`, `ch00_example.js`, `index.html`).
+These are draft shapes for individual scripts. Apply [the V2 requirements](production.md) for production. Screenshots without license metadata are research-only. Starters live in `templates/` (`storyboard_spine.json`, `timeline_chXX.json`, `ch00_example.js`, `index.html`).
 
 ## 1. `asset_requests_chXX.json` → `fetch_licensed_assets.py`
 ```json
@@ -60,4 +60,4 @@ Contains `music[]` (`title`, `artist`, `license`, `license_url`, `source_url`, `
 ```js
 export function drawCh0(st, t, IMG, dur, chStart, chEnd) { /* deterministic f(t); IMG = { assetId: HTMLImageElement } */ }
 ```
-`build_timeline.py` auto-generates `chapters_registry.js` (aliased imports for `export function draw*` or `export default`) and used-only `assets_registry.js` — zero manual `index.html` edits! (Optional `window.CUSTOM_OVERLAY(st, t, IMG, dur)` supports cross-boundary wipes.) Tweak any shot and re-render just that 60s chunk via `render_parallel.mjs --only <chunkIndex>`.
+`build_timeline.py` auto-generates `chapters_registry.js` (aliased imports for `export function draw*` or `export default`) and used-only `assets_registry.js` — zero manual `index.html` edits! (Optional `window.CUSTOM_OVERLAY(st, t, IMG, dur)` supports cross-boundary wipes.) For drafts use `--out cut.preview.mp4`. Build the full production candidate with pipeline.py.

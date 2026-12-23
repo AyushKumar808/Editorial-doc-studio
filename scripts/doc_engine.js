@@ -664,6 +664,8 @@ export function drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect
     const hy = imgAreaY + ((hl.y - ey) / effH) * imgAreaH;
     const hw = (hl.w / effW) * cw * hp;
     const hh = (hl.h / effH) * imgAreaH;
+    if (opts.urlLabel && hw>8 && hh>4 && hx<cw/2 && hx+hw>-cw/2 && hy<ch/2 && hy+hh>imgAreaY)
+      globalThis.__studioTrace?.("proof",img);
     activeHls.push({ hl, hx, hy, hw, hh });
   }
 
@@ -885,6 +887,9 @@ export function drawDocSubtitle(stage, t, cues, opts = {}) {
   const lift = lerp(8, 0, enter);
   const boxX = stage.W * 0.5 - bw * 0.5;
   const boxY = cy - bh * 0.5 + lift;
+  globalThis.__studioTrace?.("subtitle");
+  if (boxY < 928 || boxX < 0 || rawLw*scaleFit > stage.W || boxY+bh > stage.H)
+    globalThis.__studioTrace?.("subtitle-overflow");
 
   ctx.globalAlpha = alpha;
   ctx.fillStyle = bg;
@@ -957,6 +962,7 @@ function traceRings(ctx, rings, proj) {
 }
 
 export function drawWorldMap(ctx, geoData, proj, opts = {}) {
+  globalThis.__studioTrace?.("map");
   const { landFill = "#203647", landStroke = "rgba(255,255,255,0.12)", landAlpha = 0.72, highlight = {}, paperMode = false, graticule = true } = opts;
   ctx.save();
   if (graticule) {
@@ -1059,6 +1065,7 @@ export function drawArchivalCard(ctx, x, y, w, h, opts = {}) {
 }
 
 export function drawIsoBar(stage, x, baseY, w, d, h, topCol, leftCol, rightCol, labelTop = null, labelBot = null, opts = {}) {
+  globalThis.__studioTrace?.("chart");
   const ctx = stage.ctx, hh = Math.max(2, h);
   ctx.save(); ctx.globalAlpha = opts.alpha ?? 1;
   ctx.fillStyle = "rgba(0,0,0,0.18)";
@@ -1072,6 +1079,7 @@ export function drawIsoBar(stage, x, baseY, w, d, h, topCol, leftCol, rightCol, 
 }
 
 export function drawLineChart(stage, rect, seriesList, xTicks, yTicks, progress, opts = {}) {
+  globalThis.__studioTrace?.("chart");
   const { dark = false, xMin = 0, xMax = 1, yMin = 0, yMax = 100, unitPrefix = "", unitSuffix = "" } = opts;
   const ctx = stage.ctx, p = clamp(progress, 0, 1);
   const gridCol = dark ? "rgba(255,255,255,0.10)" : "rgba(23,26,31,0.11)";

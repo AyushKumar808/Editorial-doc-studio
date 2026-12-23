@@ -27,5 +27,5 @@
 
 ## 6. Pre-Publish Checklist
 - [ ] Zero `NC`/`ND`/`unknown`/watermarked items in `assets_manifest.json` or `audio_credits.json`
-- [ ] `YOUTUBE_DESCRIPTION_CREDITS.txt` generated via `generate_credits.py` (`0` warnings) and pasted in YouTube description
+- [ ] `CREDITS.txt` generated via `generate_credits.py` (`0` warnings) and pasted in YouTube description
 - [ ] Proof screenshots visibly show source URL; `CC BY-SA` photos include license URL

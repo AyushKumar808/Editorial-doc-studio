@@ -49,7 +49,7 @@ def main():
         data = json.load(open(args.words, "r", encoding="utf-8"))
         for s in data.get("segments", []):
             st, en = float(s["start"]), float(s["end"])
-            if en < args.start or st > args.end:
+            if st < args.start or st >= args.end:
                 continue
             txt = (s.get("text") or "").strip()
             hits = [m.group(0) for m in FACT_RE.finditer(txt)]
@@ -72,7 +72,7 @@ def main():
         "end": args.end,
         "source_mode": "user_script" if args.script else "whisper_stt",
         "facts": facts,
-        "note": "Verify every NEEDS_CHECK row against audio/script & any screenshot before writing chXX.js! Change status to 'verified' once confirmed.",
+        "note": "Check each claim against the narration and a captured source. Supply source_id and evidence_quote before marking verified. See references/production.md.",
     }
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
