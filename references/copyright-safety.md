@@ -1,68 +1,31 @@
-# Copyright, Content ID & YouTube Monetization Safety Policy
+# Copyright, Content ID & YouTube Monetization Safety
 
-This skill enforces strict, conservative licensing so channels can **upload and monetize safely on YouTube** with minimum risk of copyright strikes or Content ID claims.
+**Single Source of Truth** for licensing & source rules. Practical creator checklist (not legal advice): **YouTube Audio Library** and **Public Domain** carry the lowest automated Content ID risk.
 
-> **Honest legal note:** This is a practical creator licensing checklist, not legal advice. Even properly licensed free music can occasionally receive automated Content ID claims if someone fraudulently registers it — **YouTube Audio Library** and **Public Domain** assets are the lowest-risk options.
+## 1. Photos (`assets_manifest.json`)
+- **ALLOWED (`fetch_licensed_assets.py`):** Public Domain (`PD`, `PD-old`, `PD-US`, `PD-China`, `PD-India`, `CC0`), `CC BY` (`2.0–4.0`, attribution **required**), `CC BY-SA` (`2.0–4.0`, attribution + license URL **required**), `GODL-India` (credit govt. source), `Unsplash`/`Pexels` (manually logged; never redistribute standalone).
+- **BLOCKED:** Any `NC` (`BY-NC`, `BY-NC-SA`, `BY-NC-ND`), any `ND` (edits/crops violate ND), `Fair use`, `Copyrighted`, `All rights reserved`, `Unknown`, `Permission required`; watermarked agencies (**Getty, Shutterstock, Alamy, iStock, Reuters, AP, AFP, ANI, PTI**); paywalled press graphics (FT/Economist/NYT) or competing YouTube frames.
 
----
+## 2. Live Web Screenshots
+- Safe sources: **Wikipedia** (`CC BY-SA 4.0`, keep URL visible & credit Wikipedia) and official/open portals (`IMF`, `World Bank`, `RBI`, `MOSPI`, `Census of India`, `BLS`, `Our World in Data` `CC BY 4.0`, `Data.gov.in`).
+- Always add transformative value (narration, highlight sweep, comparison, source URL strip). Never show a full article verbatim without commentary.
 
-## 1. Archival & Modern Photos (`assets_manifest.json`)
-
-### ALLOWED Licenses (Auto-Accepted by `fetch_licensed_assets.py`)
-| License | Commercial YouTube Monetization? | Attribution Required? |
-| :--- | :---: | :---: |
-| **Public Domain** (`PD`, `PD-old`, `PD-US`, `PD-China`, `PD-India`, `CC0`) | YES | Recommended |
-| **CC BY** (`2.0`, `2.5`, `3.0`, `4.0`) | YES | **REQUIRED** in description |
-| **CC BY-SA** (`2.0`, `3.0`, `4.0`) | YES (editorial use) | **REQUIRED** + license link |
-| **GODL-India** (Govt. Open Data License – India) | YES | **REQUIRED** (credit govt. source) |
-| **Unsplash / Pexels** (free license, manually logged) | YES | Recommended (never redistribute standalone) |
-
-### STRICTLY BLOCKED (Auto-Rejected!)
-- Any license containing **`NC`** (`NonCommercial`: `CC BY-NC`, `CC BY-NC-SA`, `CC BY-NC-ND`)
-- Any license containing **`ND`** (`NoDerivatives`: modifying/cropping/grading into a video violates ND!)
-- `Fair use`, `Copyrighted`, `All rights reserved`, `Unknown`, `Permission required`
-- Watermarked agencies: **Getty Images, Shutterstock, Alamy, iStock, Reuters, AP, AFP, ANI, PTI**
-- Screenshots of copyrighted paid articles / paywalled FT/Economist/NYT graphics or competing YouTube channels
-
----
-
-## 2. Live Web Screenshots (Editorial Proof Shots)
-Safe sources for zoomed educational commentary shots:
-- **Wikipedia** articles (`CC BY-SA 4.0` — keep article URL visible in our browser bar & credit Wikipedia in description)
-- **Public data / official portals**: `IMF`, `World Bank`, `RBI`, `MOSPI`, `Census of India`, `BLS`, `Our World in Data` (`CC BY 4.0` charts!), `Data.gov.in`
-- Always add **transformative value**: narrator explanation, zoomed highlight marker, context comparison, source URL strip. Never display a full article verbatim without commentary.
-
----
-
-## 3. Background Music (BGM) — Strict Monetization Tiers
-1. **Tier 1 — SAFEST (Recommended for monetized channels):**
-   - **YouTube Audio Library** (download directly from YouTube Studio → zero Content ID strikes, safe forever!)
-   - **Public Domain / CC0 classical & ambient recordings** (Musopen CC0, FreePD)
-2. **Tier 2 — SAFE WITH ATTRIBUTION:**
-   - **Kevin MacLeod / Incompetech** (`CC BY 4.0`) — verified reliable mirror: `https://archive.org/details/abook-music-incompetech-cc-by-4.0` (useful when `freepd.com` times out on SSL; paste exact credit line in YouTube description)
-   - **Pixabay Music** (note: keep the downloaded license certificate PDF; occasionally some tracks are Content ID registered for claim release)
-3. **Tier 3 — DO NOT USE ON MONETIZED CHANNELS:**
-   - Random SoundCloud / Jamendo tracks marked `CC BY-NC-SA` (e.g. *Infraction* non-commercial releases)
-   - Bollywood/Hollywood songs, movie OSTs, news channel themes, or "no copyright" re-upload YouTube channels with no verifiable license page.
-
----
+## 3. Background Music (BGM)
+- **Tier 1 (safest):** YouTube Audio Library; Public Domain / CC0 recordings (Musopen CC0, FreePD).
+- **Tier 2 (safe with attribution):** Kevin MacLeod / Incompetech (`CC BY 4.0`, reliable mirror `https://archive.org/details/abook-music-incompetech-cc-by-4.0` if `freepd.com` times out — paste exact credit); Pixabay Music (keep PDF license certificate for claim release).
+- **Tier 3 (do NOT monetize):** SoundCloud/Jamendo `CC BY-NC-SA` (e.g., non-commercial *Infraction* releases), Bollywood/Hollywood OSTs, news themes, unverified "no copyright" re-uploads.
 
 ## 4. Sound Effects (SFX)
-- **Mixkit Sound Effects Free License** (`mixkit.co/license/#sfxFree`): royalty-free for commercial YouTube videos, no attribution mandatory (still log in `audio_credits.json` for audit!).
-- **Freesound CC0** (`Creative Commons 0`): public domain, safe for commercial use.
-- **Avoid:** Movie sound packs, trademarked UI chimes (iPhone/Netflix/Windows boot sounds), TV news stingers.
+- **Mixkit Free License** (`mixkit.co/license/#sfxFree`): commercial YouTube OK, logged in `audio_credits.json`.
+- **Freesound CC0** & **Openverse Audio API** (`fetch_openverse_sfx.py`): auto-fetch allows **only** `CC0`, `PDM`, `CC BY` (`--allow-sa` optional); `CC BY-NC` stays hard-blocked.
+- **No scraping:** Pixabay Music & Mixkit have no official public audio API — never scrape or bypass; download manually, drop in `library/bgm/` or `library/sfx/`, register via `library_db.py add`.
+- **Avoid:** Movie packs, trademarked UI chimes (iPhone/Netflix/Windows), TV news stingers.
 
----
+## 5. Maps & Vectors
+- **Natural Earth** (`naturalearthdata.com`): Public Domain.
+- **DataMeet India** (`github.com/datameet/maps`): `CC BY 4.0` — credit `DataMeet India` in description.
 
-## 5. Maps & Vector Geography
-- **Natural Earth** (`naturalearthdata.com`): **Public Domain** — free for all commercial use.
-- **DataMeet India composite boundary** (`github.com/datameet/maps`): **CC BY 4.0** — credit `DataMeet India` in description. **Always render India's official composite outline cleanly ON TOP of neighboring polygons.**
-
----
-
-## 6. Mandatory Pre-Publish Checklist
-- [ ] Zero `NC`, `ND`, `unknown`, or watermarked images inside `assets_manifest.json`
-- [ ] Zero `NC` / non-commercial BGM tracks inside `audio_credits.json`
-- [ ] `YOUTUBE_DESCRIPTION_CREDITS.txt` generated via `scripts/generate_credits.py` and pasted into YouTube description
-- [ ] Every Wikipedia/IMF/World Bank screenshot visibly cites its source URL
-- [ ] If using **CC BY-SA** photos inside a commercial edit, verify attribution + license URL are clearly listed
+## 6. Pre-Publish Checklist
+- [ ] Zero `NC`/`ND`/`unknown`/watermarked items in `assets_manifest.json` or `audio_credits.json`
+- [ ] `YOUTUBE_DESCRIPTION_CREDITS.txt` generated via `generate_credits.py` (`0` warnings) and pasted in YouTube description
+- [ ] Proof screenshots visibly show source URL; `CC BY-SA` photos include license URL

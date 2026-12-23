@@ -54,59 +54,42 @@ def rebuild_md(cat: dict = None):
     if cat is None:
         cat = load_catalog()
     lines = [
-        "# Local Reusable Asset Library DB (`editorial-doc-studio`)",
+        "# Local Reusable Asset Library (`library/`)",
         "",
-        f"> **Last Updated:** `{cat.get('updated', '')}` · **Catalog JSON:** `library/catalog.json` · **CLI:** `scripts/library_db.py`",
-        "> **Rule #1 (Strict):** Check this DB FIRST before downloading ANY BGM/SFX. If it exists (`library_db.py has <id>` → exit 0), **DO NOT download again**. If genuinely missing, download a commercial-safe asset (`PD` / `CC0` / `CC BY 4.0` / `Mixkit Free`) and immediately register it via `library_db.py add` (Main Director ONLY writes to DB!). Topic-specific images/videos/screenshots stay inside `projects/<slug>/assets/`.",
+        f"Updated: `{cat.get('updated', '')}` · Prefer `library_db.py search <kw>` / `has <id>` over reading this whole file. Rules: [SKILL.md](../SKILL.md) · Animation API: [engine-api.md](../references/engine-api.md).",
         "",
-        "## 1. Background Music (`library/bgm/` — `db:<id>`)",
-        "",
-        "| ID | Title / Artist | Dur | Mood | Gain | What It Is & When To Use | License |",
+        "## 1. BGM (`library/bgm/` — `db:<id>`)",
+        "| ID | Title / Artist | Dur | Mood | Gain | Use | License |",
         "| :--- | :--- | :---: | :--- | :---: | :--- | :--- |",
     ]
     for b in cat.get("bgm", []):
         mood = ", ".join(b.get("mood", []))
-        desc = f"{b.get('what_it_is', '')} **Use:** {b.get('when_to_use', '')}"
-        lines.append(f"| `db:{b['id']}` | **{b['title']}** ({b['artist']}) | {b['duration_sec']}s | {mood} | `{b.get('gain_hint', 0.35)}` | {desc} | {b['license']} |")
+        lines.append(f"| `db:{b['id']}` | {b['title']} ({b['artist']}) | {b['duration_sec']}s | {mood} | `{b.get('gain_hint', 0.35)}` | {b.get('when_to_use', '')} | {b['license']} |")
 
     lines += [
         "",
-        "## 2. Sound Effects (`library/sfx/` — `sfx_dir: \"db:sfx\"`)",
-        "",
-        "| ID | Dur | Tags | Gain / MaxDur | What It Is | When To Use |",
-        "| :--- | :---: | :--- | :---: | :--- | :--- |",
+        "## 2. SFX (`library/sfx/` — `sfx_dir: \"db:sfx\"`)",
+        "| ID | Dur | Tags | Gain/Max | Use |",
+        "| :--- | :---: | :--- | :---: | :--- |",
     ]
     for s in cat.get("sfx", []):
         tags = ", ".join(s.get("tags", []))
         gm = f"`{s.get('gain_hint', 0.42)}` / `{s.get('max_dur_hint', 1.0)}s`"
-        lines.append(f"| `{s['id']}` | {s['duration_sec']}s | {tags} | {gm} | {s['what_it_is']} | {s['when_to_use']} |")
+        lines.append(f"| `{s['id']}` | {s['duration_sec']}s | {tags} | {gm} | {s['when_to_use']} |")
 
     lines += [
         "",
-        "## 3. Reusable Animation & Visual Helpers (`scripts/doc_engine.js`)",
-        "",
-        "| Helper Function | What It Does | When To Use |",
-        "| :--- | :--- | :--- |",
-    ]
-    for a in cat.get("animations", []):
-        lines.append(f"| `{a['id']}` | {a['what_it_is']} | {a['when_to_use']} |")
-
-    lines += [
-        "",
-        "## 4. Official Map Vectors (`assets/`)",
-        "",
-        "| ID | File | What It Is | When To Use | License |",
-        "| :--- | :--- | :--- | :--- | :--- |",
+        "## 3. Maps (`assets/`)",
+        "| ID | File | License | Use |",
+        "| :--- | :--- | :--- | :--- |",
     ]
     for m in cat.get("maps", []):
-        lines.append(f"| `{m['id']}` | `{m['file']}` | {m['what_it_is']} | {m['when_to_use']} | {m['license']} |")
+        lines.append(f"| `{m['id']}` | `{m['file']}` | {m['license']} | {m['when_to_use']} |")
 
     lines += [
         "",
-        "## Adding New Reusable Assets Later",
-        "```powershell",
-        'python "skills/editorial-doc-studio/scripts/library_db.py" add --type sfx --id bell_1 --file path\\to\\bell.mp3 --what "Crisp brass bell chime" --when "Correct fact or chapter chime" --license "Mixkit Sound Effects Free License" --tags bell,chime',
-        "```",
+        "## Add New Asset",
+        '`python "skills/editorial-doc-studio/scripts/library_db.py" add --type sfx --id bell_1 --file path\\to\\bell.mp3 --what "..." --when "..." --license "Mixkit Sound Effects Free License" --tags bell,chime`',
     ]
     with open(CATALOG_MD, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -197,6 +180,8 @@ def cmd_add(args):
         entry = {
             "id": args.id,
             "file": rel,
+            "title": args.title or args.id,
+            "artist": args.artist or "Unknown",
             "duration_sec": dur,
             "kb": kb,
             "tags": [x.strip() for x in (args.tags or "").split(",") if x.strip()],
@@ -205,7 +190,11 @@ def cmd_add(args):
             "what_it_is": args.what,
             "when_to_use": args.when,
             "license": args.license,
+            "license_url": args.license_url or "",
             "source_url": args.source_url or "",
+            "attribution": args.attribution or (
+                f"{args.title or args.id} by {args.artist} ({args.license})" if args.artist else f"{args.title or args.id} ({args.license})"
+            ),
         }
         cat["sfx"] = [s for s in cat["sfx"] if s["id"] != args.id] + [entry]
 

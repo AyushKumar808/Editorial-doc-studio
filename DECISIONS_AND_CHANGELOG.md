@@ -1,9 +1,8 @@
 # LLM Critical Decisions, Fixes & Root-Cause Log (`DECISIONS_AND_CHANGELOG.md`)
 
-> **MANDATORY READ FOR EVERY LLM / SUBAGENT BEFORE MODIFYING OR RUNNING `editorial-doc-studio`.**
-> Every rule and script fix below exists because a **real failure happened during production**. Do NOT revert, bypass, or simplify any item here without reading **why** it exists.
->
-> **STRICT UPDATE RULE (EVERY SKILL CHANGE MUST APPEND A NEW NUMBERED SECTION IN THIS EXACT ORDER):**
+> **AUDIENCE: SKILL-MAINTENANCE ONLY (DO NOT READ DURING NORMAL VIDEO RUNS).**
+> - **Making a video?** Skip this file completely (`0` tokens!). Active visual rules live in [references/visual-dna.md](references/visual-dna.md) (§6), licensing/API rules in [references/copyright-safety.md](references/copyright-safety.md), and runtime gotchas in [SKILL.md](SKILL.md).
+> - **Modifying ANY file inside `skills/editorial-doc-studio/`?** Read this log first so you don't revert past fixes, then append a new numbered entry in strict order:
 > 1. **`Problem kya aa rhi thi:`** Exact real defect, failure, gap, ya risk (no vague text).
 > 2. **`Kya kiya:`** Exact files, functions, flags, ya cleanup changes.
 > 3. **`Kyun kiya:`** Seedha reason aur is change ka exact benefit/trade-off.
@@ -117,14 +116,10 @@
 
 ---
 
-## 10. Visual / Media / Cartography Lessons (Hard Guardrails — Never Repeat!)
-- **Screenshot crops & aspect ratio:** `drawScreenshotSpotlight` assumes ~`2.04` crop ratio (non-`2.04` crops stretch!); use aspect-safe helper when cropping narrow tables/maps (`ss_gdp_pc`, `ss_china_pov`). **NEVER guess highlighter coordinates** — always run `measure_highlights.py` + visually inspect on QA contact sheets!
-- **Rubber stamp contrast:** `drawRubberStamp(..., { backing: true })` uses a light cream plaque — NEVER pass `PAL.goldBright` (yellow text on cream = unreadable!). Use dark/crimson ink (`PAL.china` / `PAL.ink` / `PAL.emerald`).
-- **Portrait photos:** NEVER stretch portraits (`mao`, `nehru`, `deng`, `manmohan`, `uk_london`, `gold_bars`, `hcmc_sky`) full-bleed `16:9` — always frame inside `drawPhotoPrint` over a blurred backdrop.
-- **Verified asset traps spotted in `projects/`:** `parl_old.jpg` actually depicts India's **new** Parliament building (label accurately!); `india_expressway.jpg` has dashcam wipers at edges (zoom `≥ 1.30`); `shenzhen_night.jpg` has balcony railing at bottom (zoom `≥ 1.34`).
-- **Official Geography:** Always render `DataMeet India` composite silhouette (`asia_geo.js`) **ON TOP** of neighboring polygons.
-- **Subtitle Safe Zone:** Keep `y: 930..1080` clear for `drawDocSubtitle` (`?nocap=1` supported).
-- **PowerShell 5.1 on Windows:** Never use `&&`/`||` or messy nested quotes in `python -c` — use `;` and single-quoted here-strings `@' ... '@ | python -`.
+## 10. Visual / Media / Cartography Lessons (Historical Reference — Active Rules Moved!)
+> Active guardrails moved to [references/visual-dna.md](references/visual-dna.md) (§6) so video runs stay lean. Keep only historical examples below:
+- **Verified historical project traps (India–China example — future per-video notes go in `projects/<slug>/NOTES.md`):** `parl_old.jpg` actually depicts India's **new** Parliament building (label accurately); `india_expressway.jpg` has dashcam wipers at edges (zoom `≥ 1.30`); `shenzhen_night.jpg` has balcony railing at bottom (zoom `≥ 1.34`); narrow crops like `ss_gdp_pc` / `ss_china_pov` exposed the pre-fix `2.04:1` spotlight stretch bug.
+- **Active rules (single source of truth, do NOT duplicate here):** See `references/visual-dna.md` (§3, §5, §6) for portrait framing, `measure_highlights.py`, `drawRubberStamp` cream-backing contrast, `getBlurredImage()`, `zoom ≥ 1.04` shake margin, `DataMeet India` layering, and subtitle safe zone; see `SKILL.md` for PowerShell 5.1 syntax.
 
 ---
 
@@ -207,3 +202,279 @@
   - Visual QA contact sheets pass (`Errors: 0`), including neon-magenta `#FF00FF` leak test (`0` exposed edge pixels across `target` + `tilt: 0.06` + `breath: 1.2` + `clamp: true`).
   - **DO NOT** revert to per-frame `ctx.filter = "blur(...)"` — CPU FPS collapse ho jata hai; hamesha `getBlurredImage()` / `drawRackFocus()` use karo.
   - Heavy `hitTimes` shake (`±14px`) wale full-bleed shots par `zoom ≥ 1.04` rakho taaki shake ke dauran kinare na dikhein.
+
+---
+
+## 15. Context-Budget Separation: Skill-Maintenance Log vs Active Production Rules
+- **Problem kya aa rhi thi:**
+  - `SKILL.md` har video run aur har subagent worker ke liye `DECISIONS_AND_CHANGELOG.md` (`~22.8 KB` / `~5,700` tokens, 14 sections) ko `READ FIRST` mandatory banata tha, jabki usmein ~93% content sirf purani bug-history aur maintainer notes the — aur sirf ~6–7% active production rules the.
+  - Append-only changelog hone ki wajah se context tax har change ke saath permanently badh raha tha, aur lambi history mein asli 10 active guardrails dab rahe the (signal-to-noise dilution).
+  - Project-specific asset traps (`parl_old.jpg`, `india_expressway.jpg`, `shenzhen_night.jpg`) global skill guidance mein mix ho rahe the.
+- **Kya kiya:**
+  - `SKILL.md`: `READ FIRST` ko role-based **Context Guard** se replace kiya — video runs par `DECISIONS_AND_CHANGELOG.md`, `vendor/real-sfx/*`, `assets/asia_geo.js`, `library/catalog.json`, aur full `words.json` read karne par explicit `DO NOT READ` lagaya, aur sirf 3 compact runtime gotchas (`hear.py`, PowerShell 5.1, no-scrape pointer) rakhe.
+  - `references/visual-dna.md`: Naya `§6 Hard Technical Guardrails` add kiya (rubber-stamp contrast, cached blur only, shake zoom margin, highlight measurement, `DataMeet India` layering, per-project `NOTES.md` convention).
+  - `references/copyright-safety.md`: Openverse/Freesound `CC0`/`PDM`/`CC BY` (`NC` blocked) aur no-scraping rule (Pixabay/Mixkit) move kiya.
+  - `DECISIONS_AND_CHANGELOG.md`: Top header ko `SKILL-MAINTENANCE ONLY` mark kiya aur Section 10 se duplicated active rules hata kar `references/visual-dna.md` (§6) ko single source of truth link kiya (saari historical entries & India–China examples safely preserved).
+- **Kyun kiya:**
+  - Single Responsibility + Single Source of Truth: Video Producer AI ko `~5,700` tokens ki history padhni hi na pade (`~95%` reduction on this file), active rules crisp aur high-attention jagah pe milen, aur Skill Developer AI ke paas poori `DO NOT REVERT` history 100% preserved rahe.
+- **Verified & DO NOT:**
+  - Verified: `DECISIONS_AND_CHANGELOG.md` ke sirf `SKILL.md` mein references the (no subagent prompt breaks), saare active rules `SKILL.md` / `visual-dna.md` / `copyright-safety.md` mein migrated hain, aur koi history entry delete nahi hui.
+  - **DO NOT** wapas `DECISIONS_AND_CHANGELOG.md` ko video runs / chunk workers ke liye mandatory `READ FIRST` mat banana, aur active rules is file mein duplicate mat karna (owner reference file mein update karo).
+
+---
+
+## 16. Progressive-Disclosure Context Refactor (Zero Feature Change)
+- **Problem kya aa rhi thi:**
+  - Rules, pacing tables, animation helper lists, CLI steps, aur copyright lists `SKILL.md`, `references/*.md`, aur `library/CATALOG.md` mein 3–4 jagah duplicated the.
+  - Alag `references/engine-api.md` na hone se AI ko function signatures dekhne ke liye poori 922-line `scripts/doc_engine.js` (`~11,373` tokens) read karni padti thi.
+  - `references/storyboard-schema.md` mein legacy `audio_real/` paths & missing `bgm_map.json`/`timeline_chXX.json` schema the; `references/multi-agent-workflow.md` Step 3 mein purana `mix_real_audio.py` pointer tha.
+  - `scripts/verify_mp4.py` `ebur128=peak=true:framelog=verbose` chala raha tha, jo 15-min MP4 par ~`9,000` per-frame `I: ... LUFS` lines stdout mein dump karke context kha jaata tha.
+- **Kya kiya:**
+  - `SKILL.md`: Lean stage-based **Context Loader** router + `DO NOT READ` guard + 5 compact non-negotiable rules + full 8-step CLI pipeline (zero duplicated pacing/copyright/engine fluff).
+  - `references/engine-api.md` (NEW): Complete exact cheatsheet for all 40 exports of `scripts/doc_engine.js` + common `vendor/motion.js` helpers.
+  - `references/visual-dna.md`: Single Source of Truth for palette, fonts, framing, pacing table (§4), safe area (§5), and hard technical guardrails (§6) — tightened prose with zero lost rules.
+  - `references/copyright-safety.md`: Single Source of Truth for allowed/blocked licenses, screenshot rules, 3 BGM tiers, Openverse/Freesound/Mixkit/no-scrape policy, maps, and pre-publish checklist.
+  - `references/multi-agent-workflow.md`: Removed duplicated pacing table (linked `visual-dna.md` §4), aligned Step 3 audio pointer to `timeline_to_cues.py --run` (+ `mix_real_audio.py` fallback).
+  - `references/storyboard-schema.md`: Updated to match current `db:bgm_*`, `db:sfx`, `bgm_map.json`, `work/chXX/timeline_chXX.json`, and `chapters/chXX.js` contracts.
+  - `scripts/library_db.py` (`rebuild_md`) + rebuilt `library/CATALOG.md`: Removed duplicated Rule #1 banner and duplicated 24 animation rows (replaced with link to `references/engine-api.md`); kept full BGM/SFX/map lookup tables.
+  - `scripts/verify_mp4.py`: Switched `framelog=verbose` → `framelog=quiet` and parsed only the final `Summary:` block (exact same full-duration `I:` LUFS & `Peak:` dBFS check, 2 output lines instead of thousands).
+- **Kyun kiya:**
+  - Har file ka 1 clear job aur har rule ka 1 owner (SSOT + Progressive Disclosure) hone se LLM sirf current stage ke liye required file load karta hai — same features & same output quality par drastically kam tokens lagte hain.
+- **Verified & DO NOT:**
+  - Verified: `library_db.py rebuild-md` clean, `py_compile` pass on `library_db.py` & `verify_mp4.py`, `verify_mp4.py` summary check tested on 1s synthesized MP4 (exact 2 `LOUDNESS:` lines), all 40 `doc_engine.js` exports accounted for in `references/engine-api.md`, and zero `scripts/` logic/features removed or added.
+  - **DO NOT** re-duplicate pacing/copyright/animation tables across multiple files, and **DO NOT** switch `verify_mp4.py` back to `framelog=verbose`.
+
+---
+
+## 17. Zero-Quality-Risk Bug Fixes (Camera Noise, Licenses, Credits, Retry, QA, Render & Path Guards)
+- **Problem kya aa rhi thi:**
+  1. `doc_engine.js` `evalCameraPath()` ne `noise2D()` (`[-1, 1]`) ko `[0, 1]` maan kar `* 2 - 1` lagaya (`[-3, +1]` left/up/CCW bias) aur breathing zoom `1 + noise2D(...)` `< 1.0` shrink ho sakta tha.
+  2. `library_db.py cmd_add` SFX branch `title`, `artist`, `license_url`, `attribution` drop karta tha (Openverse/Freesound `CC BY` attribution lost → YouTube credit mein sirf slug ID).
+  3. `generate_credits.py`: SFX licenses par `UNSAFE_RE` check missing tha; `file == ""` par `"" in code_blob` hamesha `True` hota tha; commented-out IDs "used" count hote the; `title=None` par `AttributeError` crash tha.
+  4. `fetch_openverse_sfx.py`: `is_allowed_license` mein raw `"by" in s` substring bypass (`"copyrighted by sony"` / `"lobby"` allow ho sakta tha).
+  5. `fetch_licensed_assets.py`: raw substring `"-nc"`/`"-nd"`/`"copyrighted free use?"` filter, HTTP `429`/5xx retry missing, missing-manifest local files silent overwrite, aur `Image.open` without `with` context manager.
+  6. `render_parallel.mjs`: missing `--audio` path par chupchaap silent MP4 `SUCCESS`; cache hash `vendor/` + `assets/asia_geo.js` ignore karta tha aur code files ke liye content hash nahi tha; `ff.stdin` error listener missing tha.
+  7. `qa_project.mjs`: hardcoded `"python"` aur `catch` block har Python/PIL error ko `"BLANK/FLAT FRAME DETECTED"` bol kar swallow karta tha.
+  8. `vendor/server.mjs` & `vendor/browser.mjs`: `startsWith(absDir)` prefix check sibling folder (`/foo_secret`) bypass allow karta tha.
+- **Kya kiya:**
+  - `scripts/doc_engine.js`: `evalCameraPath()` mein symmetric `noise2D` (`[-1, 1]`) + zoom breathing ko `0.5 + 0.5 * noise2D(...)` map kiya (`≥ 1.0` guaranteed).
+  - `scripts/library_db.py`: SFX entry mein `title`, `artist`, `license_url`, `attribution` persist kiye.
+  - `scripts/generate_credits.py`: URL-safe comment stripping, SFX `UNSAFE_RE` check, non-empty `file` guard, aur `title or aid` fallback.
+  - `scripts/fetch_openverse_sfx.py` & `scripts/fetch_licensed_assets.py`: strict word-boundary license regex, `429`/5xx backoff retry (`Retry-After` aware), local-file reuse guard (`exists_without_manifest`), aur `with Image.open(...)`.
+  - `scripts/render_parallel.mjs`: missing `--audio` hard-fail, real SHA-256 content hash for code/config + `vendor/` + `asia_geo.js` included, aur `ff.stdin.on("error", ...)`.
+  - `scripts/qa_project.mjs`: `resolvePythonBin({ imaging: true })` + `e.status === 2` blank-frame vs Python error separation.
+  - `vendor/server.mjs` & `vendor/browser.mjs`: `path.relative`-based `isInsideDir()` containment check.
+- **Kyun kiya:**
+  - Sirf indisputable correctness, copyright, security, aur reliability bugs fix kiye — **zero creative template lock-in** (LLMs still write 100% custom `chapters/chXX.js`, quality strictly UP).
+- **Verified & DO NOT:**
+  - Verified: `py_compile`, `node --check`, license edge-case unit checks, `evalCameraPath` 1,000-sample breathing test (`zoom >= 1.0`, zero bias), `library_db` SFX attribution round-trip, `generate_credits` edge cases, `browser.mjs` sibling-prefix test, aur `render_parallel.mjs` missing-`--audio` fail-fast.
+  - **DO NOT** revert to `* 2 - 1` on `noise2D`, raw `"by" in s`, `startsWith(absDir)`, silent missing `--audio`, ya hardcoded `"python"` in `qa_project.mjs`.
+
+---
+
+## 18. Topic-Neutral Aliases & World Map Default Fix (Non-Breaking)
+- **Problem kya aa rhi thi:**
+  - Pilot v2 (India–China) extraction ke baad `doc_engine.js` mein `PAL.china*`/`PAL.india*`, `COLOR_GRADES.modern_india_data`, `templates/ch00_example.js` (Asia-centered red/saffron), aur `drawWorldMap` ke default `chinaAlpha = 0.9` / `indiaAlpha = 0.9` reh gaye the.
+  - Non-India–China documentaries mein LLM agar `chinaAlpha: 0, indiaAlpha: 0` pass karna bhool jaata, toh map par China red aur India saffron galti se highlight ho jaate. (Sirf alpha `0` kar dene se map par hole ban jaata kyunki main loop `IND`/`CHN` skip karta hai.)
+- **Kya kiya:**
+  - `scripts/doc_engine.js`: `PAL` mein topic-neutral aliases (`accentA`, `accentADark`, `accentAGlow`, `accentB`, `accentBDark`, `accentTeal`) add kiye (legacy `china*`/`india*` intact); `COLOR_GRADES.editorial_clean = COLOR_GRADES.modern_india_data` add kiya aur `applyColorGrade` / `drawScreenshotSpotlight` default ko `editorial_clean` kiya; `drawWorldMap` ko neutral-by-default banaya (`CHN`/`IND` neutral `landFill` mein draw hote hain jab tak `highlight.{CHN,IND}` ya legacy `chinaFill/chinaAlpha/indiaFill/indiaAlpha` pass na ho; `0` explicit hone par hide hota hai; official `DataMeet India` composite silhouette hamesha ON TOP).
+  - `references/engine-api.md`, `references/visual-dna.md`, `templates/ch00_example.js`: neutral names & world view update kiye.
+- **Kyun kiya:**
+  - Har genre/region ki documentaries bina red/saffron priming ya unwanted map highlights ke ban sakein, aur purane projects 100% backward-compatible rahein.
+- **Verified & DO NOT:**
+  - Verified: `node --check` clean + mock-canvas Node test across all 4 `drawWorldMap` modes (default neutral with NO hole & India ON TOP, `highlight.{IND,CHN}`, legacy `chinaFill/indiaAlpha`, explicit `chinaAlpha: 0`) + alias equality check (`PAL.accentA === PAL.china`, `COLOR_GRADES.editorial_clean === COLOR_GRADES.modern_india_data`).
+  - **DO NOT** `drawWorldMap` mein `chinaAlpha = 0` ko fallback `landFill` ke bina mat lagana (hole ban jaata hai), aur official `DataMeet India` silhouette hamesha neighbors ke upar hi draw karo.
+
+
+---
+
+## 19. Bundled OFL Variable Fonts + 6 Kinetic Documentary Widgets (`scripts/doc_engine.js`)
+- **Problem kya aa rhi thi:**
+  - `vendor/fonts/` mein 4 OFL variable fonts (`Oswald`, `Inter`, `JetBrains Mono`, `Noto Sans Devanagari` — `1.8 MB`) bundled the, par poore skill mein unka `0` reference tha; `doc_engine.js` Windows-only fonts (`Bahnschrift`, `Impact`, `Segoe UI`, `Nirmala UI`, `Consolas`) use karta tha.
+  - Classic documentary widgets (rolling number counter, horizontal timeline rail, hand-drawn Vox circle/underline/arrow, lower-third ID card, word-highlight subtitles, aur 2.5D cutout parallax) built-in nahi the — LLM ko har shot ke liye custom Canvas math likhna padta tha.
+  - `drawDocSubtitle` sirf plain static pill tha aur 2 lines se zyada lamba text horizontally squish ho jaata tha.
+- **Kya kiya:**
+  - **`scripts/doc_engine.js` (`loadEditorialFonts()`, `FONT`):** `import.meta.url`-relative `FontFace` loader (`Oswald 200..700`, `Inter 100..900`, `JetBrains Mono 100..800`, `Noto Sans Devanagari 100..900`) — `loadImages()` & `templates/index.html` mein auto-awaited; `_hasDevanagari()` guard to avoid breaking Devanagari matras with `letterSpacing`.
+  - **`drawDocSubtitle` upgrade:** Backward-compatible `{ start, end, text }` + exact `cue.words[]` word-highlight (auto length-weighted fallback, `wordHighlight: false` to disable, optional `highlightBg`), clean balanced 2–3 line wrap inside `y: 930..1080`.
+  - **New exports (`40 -> 47`):** `loadEditorialFonts`, `drawCounter` (incl. `en-IN` / `en-US` locale + WCAG-safe dark/light default `deltaColor`), `drawTimelineRail`, `drawCalloutCircle` (`circle`/`underline`), `drawCalloutArrow`, `drawLowerThird` (safe above `y=930`), `drawCutoutParallax` (3-layer blurred bg → headline behind → cutout PNG in front).
+  - **`templates/index.html`, `references/engine-api.md`, `references/visual-dna.md`:** Updated font loading & API docs.
+- **Kyun kiya:**
+  - Cross-platform broadcast-grade English + Hindi/Devanagari typography (`Impact` meme look khatam) aur 1-line reusable Vox/Johnny Harris motion primitives → **higher video quality + drastically less per-shot boilerplate**.
+- **Verified & DO NOT:**
+  - Verified: `node --check scripts/doc_engine.js` clean (`1719` lines, `47` exports) + real headless Chromium 6-scene QA render (`4/4` fonts `status: "loaded"`, `0` pageerror/console/HTTP errors, visually inspected `qa_point3_sheet.jpg` + full-res `s_1`/`s_3`/`s_4` incl. Hindi Devanagari conjuncts & `फ़ैसलों` word highlight).
+  - **DO NOT** hardcode Windows-only fonts back as primary in `FONT`, **DO NOT** apply `letterSpacing > 0` to Devanagari strings, and **DO NOT** declare `Oswald` weight descriptor beyond `200 700` (matches TTF `fvar` axis).
+
+
+---
+
+## 20. Full-Power `real-sfx` Integration Without LLM Context Bloat (`build_timeline.py`, `timeline_to_cues.py`, `SKILL.md`)
+- **Problem kya aa rhi thi:**
+  - `vendor/real-sfx/` ke 38 scripts (`mix.py`, `picker.py`, `verify.py`, `critique.py`...) mein variety `pick`, `loop_to` ambience, DSP (`pitch`/`lowpass`/`highpass`/`pan`/`reverse`/`layers`), post-AAC overshoot true-peak repair, aur 11-axis critique pehle se the — par `timeline_to_cues.py` sirf ~20% wire kar raha tha.
+  - `SKILL.md` Step 7 pehle audio-only WAV banata tha (bina `--video`), isliye `mix.py` line `1252` par `if mix_mp4 is None: break` karke AAC overshoot repair loop skip kar deta tha.
+  - `library/sfx/` mein `ambience: 0` tha (`17` clips total), aur `timeline_to_cues.py` ke docstring mein likha `critique.py` kabhi call hi nahi hota tha.
+- **Kya kiya:**
+  - **`scripts/build_timeline.py`:** `_compile_sfx_hit()` adds non-breaking pass-through for `REAL_SFX_EXTRAS` (`pick`, `role`, `anchor`, `gain_db`, `pack`, `fade_in`, `fade_out`, `fade_curve`, `loop_to`, `fit_dur`, `pitch`, `reverse`, `lowpass`, `highpass`, `pan`, `mono`, `layers`, `bed`, `keep_level`, `label`) + chapter `ambient[]` → `audio_plan.json["ambient_beds"]` (auto `loop_to`, fades, `lowpass: 4500`, `role: "ambience"`). Skips `pick:`/`uisfx:` in initial `emit-credits`.
+  - **`scripts/timeline_to_cues.py`:** Full cue + `ambient_beds` + `pick:<role>` / `"pick": {...}` + DSP pass-through; **zero-context auto micro-variety** (`--auto-vary` default ON: deterministic subtle `pitch`/`gain_db` nudge when exact same non-tonal/non-ambience SFX repeats); full `mix.py` flags (`--snap-beats`, `--stems`, `--masking`, `--plan`, `--sfx-trim-db`, `--lead-ms`, `--ceiling-db`, `--no-tonal-fit`, `--no-voice-safe`, `--no-duck-music`); verbose `mix.py` output redirected to `_audio_mix.log` (only ≤4 summary lines printed); auto `verify.py` (1 line), auto compact `critique.py` (full report → `audio_critique.md`, compact axes + top 3 issues printed), and post-mix `refresh_credits_from_resolved()` so picked Openverse/Freesound clips get exact YouTube credits.
+  - **`SKILL.md` Step 7, `references/storyboard-schema.md`, `references/multi-agent-workflow.md`:** Flipped Step 7 to **silent MP4 → `timeline_to_cues.py --video final_silent.mp4 --out-audio final_1080p.mp4 --run`** (zero line/token growth in `SKILL.md`!).
+  - **`library/sfx/amb_city_distant.mp3`:** First verified `CC0 1.0` Freesound ambience clip fetched via `fetch_openverse_sfx.py` (`167.59s`, `NightCity-1.wav` by Dr. Macak) and indexed (`17 → 18` sounds, `ambience=1`). *(Note: subsequent anonymous Openverse requests hit `HTTP 429` rate limit — add more ambience later or with `FREESOUND_API_KEY`.)*
+- **Kyun kiya:**
+  - Poora `real-sfx` engine (`pick`, ambience, DSP, AAC `256k` overshoot repair, `verify.py`, `critique.py`, accurate resolved credits) bina `vendor/real-sfx/` touch kiye aur bina LLM context badhaye activate ho gaya.
+- **Verified & DO NOT:**
+  - Verified: `py_compile` clean + real end-to-end 12s synthetic video-mux smoke test (`build_timeline.py` → `timeline_to_cues.py --video final_silent.mp4 --out-audio final_1080p.mp4 --run`): `pick:whoosh` auto-resolved to `swoosh_1` (distinct from `whoosh_1`!), repeated `whoosh_1` auto-pitched `+0.8`, `impact_3` DSP applied (`pitch -2, lowpass 5000, pan -0.25`), `amb_city_distant` looped `12.0s`, `VERIFY: OK | cues=6 missing=0 off=0 | sfx_peak=-11.2dB | mono=1.7dB`, `CRITIQUE` compact 4-line summary + `audio_critique.md`, `CREDITS SYNCED: 1 BGM + 4 resolved DB SFX`, `final -15.3 LUFS / -1.7 dBTP`, exit `0`.
+  - **DO NOT** revert Step 7 back to running `timeline_to_cues.py` without `--video` (silently disables `mix.py`'s AAC overshoot repair!), and **DO NOT** dump raw `mix.py` or `critique.py` stdout into LLM context (keep `_audio_mix.log` & `audio_critique.md` on disk).
+
+
+---
+
+## 21. Creative-Friendly `readcheck` Pre-Render QA (`scripts/qa_project.mjs`)
+- **Problem kya aa rhi thi:**
+  - `qa_project.mjs` sirf 1 midpoint frame/shot sample karta tha (late stamp slams / end overlaps / transitions miss ho jaate the) aur `vendor/stage.js` mein pehle se bane `window.__EXPLAINER_READCHECK__()` ko kabhi call hi nahi karta tha.
+  - Missing `--from-timeline` file par silently 12 uniform frames par fallback kar jaata tha; `page.on("requestfailed")` listener missing tha.
+  - `stage.js` `safe.bottom = 988` hai jabki `visual-dna.md` §5 subtitle bar `y: 930..1080` mein rehta hai — naive `safe.bottom` check subtitle collision miss kar deta.
+  - 15-min video par ~15–17 chhoti `480×270` contact sheets Vision LLM mein bhejni padti thin.
+- **Kya kiya:**
+  - **`scripts/qa_project.mjs`:**
+    - Multi-point sampling (`--sample-mode tri` default: `start+0.35s`, `mid`, `end-0.35s`, deduplicated `<0.15s`; `--sample-mode mid` optional).
+    - Wired `window.__EXPLAINER_READCHECK__(t)` with **creativity-preserving split**:
+      - **HARD FAIL (exit `1`):** `pageerror`, `console` error, HTTP `≥ 400`, `requestfailed`, missing/empty `--from-timeline`, `BLANK`/flat frame (ignoring cut-flash windows `±0.16s`), non-creative `FRAME_CUTOFF` (`<12px` edge), and `SUBTITLE_COLLISION` (`y1 > 928` on `16:9`, unless `--no-subtitles`).
+      - **WARN + Annotated `qa_flagged_*.jpg` (`960×540` red/amber bounding boxes, never auto-fails!):** text `OVERLAP` (`≥ 15%` of smaller box, ignoring shadow dupes & fade `< 0.40`), `SAFE_MARGIN` drift, and edge bleeds for `CREATIVE_BLEED_ROLES` (`stamp`, `parallax_headline`, `parallax_sub`). Opt-in `--strict-readcheck`.
+    - Compact `4×4` overview `qa_sheet_*.jpg` (1 `mid` frame/shot) + `qa_report.json` + compact `<12`-line stdout.
+    - `framesDir` cleanup moved to `finally`; supports `--aspect 9:16` & `--no-overview`.
+  - **`SKILL.md` Step 6 & `references/multi-agent-workflow.md`:** Updated to document `qa_flagged_*.jpg` + overview sheets (zero line growth!).
+- **Kyun kiya:**
+  - Zero template lock-in + creative freedom preserved (bold stamps/parallax stay `WARN` for Art-Director judgement!), real bugs caught even outside shot midpoints, and sharply fewer Vision tokens needed.
+- **Verified & DO NOT:**
+  - Verified: `node --check scripts/qa_project.mjs` clean + 3 real headless Chromium tests:
+    - Case A (`DIRTY`, bug only at `t=7.65s` end): `hard=1, warn=1` → caught `SUBTITLE_COLLISION (y1=961 > 928)` + `OVERLAP (62%)` → `EXIT 1` + generated red/amber-boxed `qa_flagged_1.jpg`.
+    - Case B (missing `--from-timeline`): hard-failed `EXIT 1` (no silent fallback).
+    - Case C (`CREATIVE` stamp overlap + big `1991` parallax, zero hard bugs): `hard=0, warn=1` → `EXIT 0` + generated `qa_flagged_1.jpg`.
+  - **DO NOT** turn `OVERLAP` or `CREATIVE_BLEED_ROLES` (`stamp`, `parallax_*`) into default hard fails (causes timid boring layouts), **DO NOT** replace `y1 > 928` with `stage.safe.bottom` (`988`), and **DO NOT** drop overview `qa_sheet_*.jpg` completely (non-text bugs still need eyes!).
+
+
+---
+
+## 22. Clean Borderless Soft-Yellow Screenshot Highlighter (`drawScreenshotSpotlight`)
+- **Problem kya aa rhi thi:**
+  - `drawScreenshotSpotlight` mein `hl.border: true` hardcoded heavy **`5px` red border (`PAL.china` `#C8322D`)** draw karta tha, aur default yellow fill (`rgba(255, 224, 51, 0.88)`) harsh square corners ke saath kaafi heavy/neon lagta tha — Nitish Rajput / Vox style clean, halka yellowish focus feel nahi aata tha.
+- **Kya kiya:**
+  - **`scripts/doc_engine.js` (`drawScreenshotSpotlight`):** Default yellow `multiply` sweep ko soften karke `rgba(255, 226, 82, 0.62)` + subtle rounded ends (`roundRect` radius `3`) banaya; default **100% borderless** (thin `2.5px` stroke sirf tab jab explicit CSS color string `border: "#..."` pass ho — `border: true` par koi forced red box nahi); aur optional **`dimOthers`** (`0..0.72`, default `0`) spotlight dim (`evenodd` cutout) add kiya.
+  - **`references/engine-api.md` & `references/visual-dna.md`:** Documented borderless soft-yellow default & `dimOthers`.
+- **Kyun kiya:**
+  - Proof screenshots par sharp distracting red boxes hata kar crisp, readable, Nitish Rajput / Johnny Harris editorial marker look milta hai.
+- **Verified & DO NOT:**
+  - Verified: `node --check scripts/doc_engine.js` clean + real headless Chromium render comparing default borderless soft-yellow sweep vs optional `dimOthers: 0.24` vs old `border: true` (zero red box!).
+  - **DO NOT** restore hardcoded `PAL.china` `5px` red border on `hl.border: true` inside `drawScreenshotSpotlight`.
+
+
+---
+
+## 23. Zero-Template Context Optimization (`pack_worker_brief.py` + `validate_chapter.py`)
+- **Problem kya aa rhi thi:**
+  - `> 3 min` multi-agent videos mein har chunk worker `SKILL.md` + `engine-api.md` + `visual-dna.md` + `copyright-safety.md` + `storyboard-schema.md` (+ `CATALOG.md`) baar-baar read karta tha (`~7,060–8,362` tok/worker → `~70k–83k` repeated input tokens on a 10-chapter video!).
+  - Worker output verify karne ke liye alag-alag commands (`check_pacing`, syntax check, manual media/SFX ID check) chalani padti thin → extra retry turns.
+  - JSON `scene_player.js` shortcut avoid kiya kyunki bade videos par LLM lazy hokar generic templates ship kar sakta hai.
+- **Kya kiya:**
+  - **`scripts/pack_worker_brief.py` (NEW):** Generates ONE self-contained `work/<ch>/brief_<ch>.md` (~`650–950` tokens) with spine entry, SSOT pacing limits (imported from `check_pacing.py`), previous chapter's closing `kind`/`layout`/`sfx`, already-used media IDs, exact `[start..end]` transcript slice, compact `library/catalog.json` SFX/ambient cheat-line, widget list, essential guardrails, and `validate_chapter.py` command.
+  - **`scripts/validate_chapter.py` (NEW):** Single-pass validator replacing multiple worker turns — runs `check_pacing.check_chapter()`, spine mode/range alignment, shot `media_ids[]` vs `manifest_<ch>.json`/`assets_manifest.json`, `sfx[]`/`bridge_sfx[]`/`ambient[]` vs `library/catalog.json` (allowing `pick:*` & `uisfx:*`), `facts_<ch>.json` `NEEDS_CHECK` count, and `chapters/<ch>.js` checks (`node --check`, exported function, no `Math.random()`/`Date.now()`, no `/core/` import, live `ctx.filter blur()` warning).
+  - **`SKILL.md` Step 4 & `references/multi-agent-workflow.md` Layer 2:** Wired both scripts cleanly while keeping 100% freehand `chapters/chXX.js` creativity.
+- **Kyun kiya:**
+  - ~8× smaller per-worker startup context + single-command validation + stronger cross-chapter continuity — **with 0% template/laziness risk**.
+- **Verified & DO NOT:**
+  - Verified: `py_compile` clean on both scripts + real multi-chapter scratch test (`ch00` valid prev chapter + `ch01` brief token measure + `validate_chapter.py` passing valid `ch01` and failing dirty `ch02` with missing media, unknown SFX, JS `Math.random()`, `/core/` import, spine mode mismatch, and pacing violations).
+  - **DO NOT** introduce mandatory JSON scene templates that discourage bespoke `chapters/chXX.js` storytelling, and **DO NOT** duplicate pacing thresholds inside `pack_worker_brief.py` (keep importing `MODES` from `check_pacing.py`).
+
+
+---
+
+## 24. Stamp Spacing, `render_parallel.mjs` Cache/BT.709/Browser Reuse, & `qa_project.mjs` All-Frame Blank Probe
+- **Problem kya aa rhi thi:**
+  1. `doc_engine.js` `drawRubberStamp()` `ctx.measureText(text)` bina `ctx.letterSpacing = "2px"` ke chalta tha, jabki `stage.drawText` `letterSpacing: 2` ke saath draw karta tha → lambe stamps border ke bahar clip ho sakte the.
+  2. `render_parallel.mjs`: global hash mein non-visual files (`work/*`, `facts_master.json`, `audio_plan.json`, `audio_credits.json`, `timeline_master.json`, etc.) + image `mtimeMs` shaamil the (1 fact typo = saare 20-min chunks re-render!); `--only` missing chunks par concat crash kar deta tha & stale mixed hashes warn nahi hote the; H.264 stream mein `bt709` color matrix + VUI tags missing the (YouTube/QuickTime gamma shift); aur har chunk par naya Chromium launch hota tha.
+  3. `qa_project.mjs`: non-overview `start`/`end` samples par agar frame blank + zero-text ho (`hasFlags === false`), to screenshot hi nahi liya jaata tha aur blank detection skip ho jaata tha (aur `--no-overview` par poora blank check off ho jaata tha!).
+- **Kya kiya:**
+  - **`scripts/doc_engine.js` (`drawRubberStamp`):** `_hasDevanagari(text) ? 0 : 2` ko `ctx.letterSpacing` aur `stage.drawText` dono mein match kiya.
+  - **`scripts/render_parallel.mjs`:** `NON_VISUAL_DIRS`/`NON_VISUAL_FILES` excluded + pure SHA-256 content bytes for all hashed files; `scale=out_color_matrix=bt709:out_range=tv,setparams=...` + `-x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709:fullrange=off` + `-color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709`; pre-concat missing/stale-hash check (`--only` safely skips concat with warning when other chunks missing); per-worker browser reuse (`MAX_CHUNKS_PER_BROWSER = 4`, fresh `newContext()` per chunk for `15.4 GB` RAM safety).
+  - **`scripts/qa_project.mjs`:** Fast `<1ms` in-browser `64×36` luminance/std blank probe on **every** `start`/`mid`/`end` sample (including zero-text non-overview frames & `--no-overview`), skipping cut-flash windows (`±0.16s`); triggers full screenshot + red-boxed `qa_flagged_*.jpg` + hard FAIL only when blank is actually detected.
+- **Kyun kiya:**
+  - Clean stamp borders (English + Hindi), exact Chrome→YouTube/QuickTime BT.709 colors, zero wasted 20-min re-renders on metadata edits, safer `--only` renders, faster multi-chunk rendering, aur zero black-frame blind spots at shot edges (`0` extra Vision tokens).
+- **Verified & DO NOT:**
+  - Verified: `node --check` on all 3 files + live tests (`--only 0` safe concat skip, non-visual JSON mutation kept `0/2` chunks re-rendered, `ffprobe` verifying ALL 4 BT.709 tags, `qa_project.mjs --no-overview` catching pure black `t=3.65s` end frame `EXIT 1` + `qa_flagged_1.jpg`, visual check of 23-char English + Hindi rubber stamps).
+  - **DO NOT** remove `setparams` + `-x264-params` BT.709 flags (FFmpeg leaves `color_primaries`/`color_transfer` `unknown` without them!), **DO NOT** re-include `work/` or non-visual JSONs in `computeProjectHash()`, and **DO NOT** drop the `64×36` blank probe on non-overview frames.
+
+
+---
+
+## 25. Playwright DOM Exact Highlight Boxes (`capture_screenshots.mjs → targets.json`)
+- **Problem kya aa rhi thi:**
+  - `measure_highlights.py` sirf **blue RGB bars** aur **light-background dark text** detect karta tha — dark-mode pages, red/green/orange charts, ya subtle text par LLM ko highlight coordinates guess karne padte the (= misaligned yellow sweeps + extra retry turns).
+  - `capture_screenshots.mjs` mein URL scheme validation (`http:`/`https:`) missing thi.
+- **Kya kiya:**
+  - **`scripts/capture_screenshots.mjs`:** Screenshot capture ke turant baad live Playwright DOM se `window.devicePixelRatio`-scaled pixel-exact boxes extract karke `<out-dir>/<id>.targets.json` + merged `<out-dir>/targets.json` write karta hai (`--no-targets` / `--no-combined` opt-out):
+    - **`lines[]`:** `Range.getClientRects()` merged by Y-band (gap `<= 64px` so table columns stay separate!), inline `<b>`/`<a>` fragments merged into 1 crisp line rect, optional `target_queries` priority sorting, capped at `40` lines (compact — no DOM dump!).
+    - **`bars[]`:** non-background visible `svg rect` (color- & dark-mode-agnostic, excludes background rects `> 55%` of SVG area), capped at `30` bars.
+    - **`selectors[]`:** optional explicit CSS selectors from `screenshots.json`.
+    - Added `assertHttpUrl()` (`http:`/`https:` only).
+  - **`SKILL.md` Step 4 & `references/storyboard-schema.md`:** Documented `<id>.targets.json` (`measure_highlights.py` retained as fallback for `<canvas>`/iframe charts).
+- **Kyun kiya:**
+  - Pixel-exact highlighter coordinates on ANY website (dark mode, red/orange/green bars, Hindi/English) with zero guessing/retry loops and tiny LLM footprint.
+- **Verified & DO NOT:**
+  - Verified: `node --check scripts/capture_screenshots.mjs` clean + real dark-mode HTTP test (wrapped multi-line HTML w/ inline `<b>`, Hindi Devanagari line, 4 red/amber/emerald/orange SVG bars, `#chart-card` selector) → visually verified yellow line boxes & emerald bar boxes landing pixel-accurately on `ss_dark_overlay.jpg`.
+  - **DO NOT** replace `Range.getClientRects()` with `el.getBoundingClientRect()` for paragraphs (merges multi-line text into one tall box), and **DO NOT** dump raw HTML/full DOM into `targets.json`.
+
+
+---
+
+## 26. Auto-Generated `chapters_registry.js` & Used-Only `assets_registry.js` (`build_timeline.py`, `templates/index.html`)
+- **Problem kya aa rhi thi:**
+  - `templates/index.html` mein sirf `ch00_intro.js` hardcoded tha aur `ASSET_FILES = {}` khali tha → har naye chapter ya photo par manual `index.html` editing (= import typos, duplicate `draw` export collisions, forgotten asset entries, ya stale unused assets wasting Chromium RAM).
+- **Kya kiya:**
+  - **`scripts/build_timeline.py` (`write_registries()`):**
+    - Auto-generates **`chapters_registry.js`** with strict `export function draw*` / `export const draw*` / `export default` detection and **aliased imports** (`_ch_00_ch00`, `_ch_01_ch01`, ...) → zero name collisions even if every chapter exports `draw`.
+    - Auto-generates **used-only `assets_registry.js`** (scans comment-stripped `chapters/*.js` + `timeline_master.json` `media_ids` + `IMG.foo`/`IMG["foo"]`) → leaner Chromium RAM; warns clearly if `IMG.<id>` is referenced without a manifest entry.
+  - **`templates/index.html`:** Imports `CHAPTERS_REGISTRY` & `ASSET_FILES` (zero manual edits for new chapters/assets!); keeps exact global `t` contract `(st, t, IMG, DURATION, chStart, chEnd)`, ensures final frame `t === DURATION` hits the last chapter cleanly, and preserves optional `window.CUSTOM_OVERLAY(st, t, IMG, DURATION)` hook for cross-boundary transitions.
+  - **`SKILL.md` Step 5 & `references/storyboard-schema.md` §7:** Updated contract docs (old projects remain 100% untouched & compatible!).
+- **Kyun kiya:**
+  - Pure switchboard wiring automation — **0% template/creative lock-in**, kills manual `index.html` bugs, prevents RAM waste from unused assets, and works from day 1 via `init_project.py`.
+- **Verified & DO NOT:**
+  - Verified: `py_compile` clean + Test 1 (`init_project.py` → `qa_project.mjs` `Errors: 0`) + Test 2 (3 chapters: 2× `export function draw` + 1× `export default`, `used_card` included, `unused_card` excluded, `ghost_missing` warning printed, `qa_project.mjs` at `t=1.0, 3.0, 6.0` exact final frame → `hard=0 | warn=0 | Errors: 0`).
+  - **DO NOT** remove import aliasing in `chapters_registry.js`, **DO NOT** revert last-chapter `t <= c.end` (drops final frame!), and **DO NOT** load full unused `assets_manifest.json` eagerly.
+
+
+---
+
+## 27. Mandatory Whole-Film `story_anchor` + Lead-In Context Guard (`pack_worker_brief.py`)
+- **Problem kya aa rhi thi:**
+  - Isolated chunk workers ko sirf apna `60–120s` slice milta tha — agar `story_anchor` optional hota ya Main Director placeholder chhod deta, to middle chapters (`ch04`, `ch07`, `ch09`) hook promise, central question, 2-color identity, recurring motifs, aur exact pichhle sentences se blind ho jaate.
+  - Parallel wave mein `ch01` aur `ch02` saath launch hone par `work/ch01/timeline_ch01.json` abhi bana nahi hota, so `prev_state` khaali reh jaata tha.
+- **Kya kiya:**
+  - **`scripts/pack_worker_brief.py`:**
+    - Hard-blocks (`EXIT 1`) blind multi-chapter briefs agar `story_anchor.{central_question,hook_promise,tone_palette}` ya chapter `arc_role` missing/empty/`REPLACE...` placeholder ho (`--allow-no-anchor` explicit emergency flag only).
+    - Auto-injects **exact last 2 spoken lead-in lines** before `start` from `words.json` (`Lead-in context only — DO NOT animate these prior lines`).
+    - Parallel-wave fallback: agar previous chapter ka `timeline_*.json` abhi pending ho, to `storyboard_spine.json` se previous `closing_plate`, `hero_style`, aur `bridge_out` pull karta hai.
+  - **`templates/storyboard_spine.json`, `scripts/init_project.py`, `references/multi-agent-workflow.md`:** Added `story_anchor` & `arc_role` skeleton placeholders (forces real fill-in before workers spawn).
+- **Kyun kiya:**
+  - Har fresh isolated worker poori film ke hook/arc/palette/motifs aur pichhle sentences ke saath connected rehta hai (**`~900–1,000` tok/worker vs `~10,500` tok full rules+script** — `>10×` leaner!).
+- **Verified & DO NOT:**
+  - Verified: `py_compile` clean + Case A (placeholder `story_anchor` + missing `arc_role` → hard-blocked `EXIT 1`) + Case B (filled `story_anchor` + `arc_role` + pending `ch00` timeline → `EXIT 0`, verified `Core Question`, `Callback`, `closing_plate=slate`, aur `Doosra lead-in sentence` injected).
+  - **DO NOT** make `story_anchor` / `arc_role` optional on multi-chapter videos or let `REPLACE...` placeholders pass silently.
+
+
+---
+
+## 28. 3-Layer Fact-Lock & Number Auditor (`facts_registry.js` + `validate_chapter.py` + `pack_worker_brief.py`)
+- **Problem kya aa rhi thi:**
+  - Medium/smaller LLMs script ke exact numbers (`$245`, `$222`) ko `chapters/chXX.js` mein haath se likhte waqt round (`$250`) ya copy-paste duplicate (`$250` & `$250`) kar dete the, aur `facts_chXX.json` JS mein directly import nahi hota tha.
+- **Kya kiya:**
+  - **`scripts/build_timeline.py` (`write_facts_registry()`):** Auto-generates read-only **`facts_registry.js`** (`export const FACTS = { id: { value, display, label, status, quote } }`) from `facts_chXX.json` so graph bar heights aur top labels hamesha **ek hi verified source** se aayein.
+  - **`scripts/validate_chapter.py` (`audit_facts_and_numbers()`):**
+    - **`[FACT_JSON_MISMATCH]`:** Har `facts_chXX.json` row ka `value`/`display` uski apni verbatim `raw_quote` se match karta hai (`derived: true` skips) → medium model JSON ke andar bhi `$245 → $250` round nahi kar sakta!
+    - **`[UNKNOWN_FACT]`:** `chapters/chXX.js` mein har `FACTS.<id>` / `FACTS["<id>"]` check karta hai.
+    - **`[NUMBER_MISMATCH]`:** Formatted stat strings (`$250`, `₹43.3L`, `245%`, `15,371`, `5.4×`) aur `drawCounter` literal numbers ko strictly **iss chapter ke `facts_chXX.json` + transcript slice** se verify karta hai (closest known values print karke; layout coords, `xTicks`/`yTicks`, aur `// ok-math:` lines skipped!).
+    - **`[DUP_FACT]` warning:** Consecutive `drawIsoBar`/`drawCounter` calls par same `FACTS.<id>` reuse detect karta hai.
+  - **`scripts/pack_worker_brief.py`:** `brief_chXX.md` mein compact `## Locked Facts` block auto-inject karta hai.
+  - **`SKILL.md` Step 6:** Vision QA note added to check **semantic label↔number swaps (`INDIA ↔ CHINA`) & bar height proportionality** against `facts_master.json`.
+- **Kyun kiya:**
+  - Code exact digits & duplicates deterministic `0`-token gate mein pakadta hai, aur Vision LLM semantic swaps pakadta hai — medium models par bhi factual rounding zero, **0% creative/template lock-in**.
+- **Verified & DO NOT:**
+  - Verified: `py_compile` clean + Case A (JSON `$245 → $250`, JS `"$250"`, `drawCounter(250)`, dup `FACTS.ch01_a`, `FACTS.nonexistent_stat` → `EXIT 1`, saare exact flags + `closest: 245, 222` printed) + Case B (clean `FACTS` + `// ok-math: 245-222` `"$23 GAP"` → `facts_registry.js` emitted, `brief_ch01.md` Locked Facts injected, `EXIT 0`).
+  - **DO NOT** widen `allowed_nums` with unrelated chapters' raw numbers from `facts_master.json` (only add IDs to `known_fact_ids` for callbacks!), and **DO NOT** bypass `[FACT_JSON_MISMATCH]` by overwriting `raw_quote`.

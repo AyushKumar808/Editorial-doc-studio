@@ -19,27 +19,41 @@ const getOpt = (args, f, d = null) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
 
+const NON_VISUAL_DIRS = new Set(["_chunks", "qa", "input", "work", "__pycache__", "real-sfx"]);
+const NON_VISUAL_FILES = new Set([
+  "facts_master.json", "audio_plan.json", "audio_credits.json",
+  "real_sfx_cues.json", "bgm_map.json", "storyboard_spine.json",
+  "assets_manifest.json", "timeline_master.json",
+  "words.json", "words_quality_report.json",
+]);
+const MAX_CHUNKS_PER_BROWSER = 4;
+
 function computeProjectHash(projDir, opts) {
   const h = crypto.createHash("sha256");
   h.update(JSON.stringify(opts));
-  const walk = (dir) => {
+  const hashFile = (label, fp) => {
+    h.update(`${label}:`);
+    h.update(fs.readFileSync(fp));
+    h.update("\n");
+  };
+  const walk = (dir, baseDir, labelPrefix = "", isProjRoot = false) => {
     if (!fs.existsSync(dir)) return;
     for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (ent.name === "_chunks" || ent.name === "qa" || ent.name === "input" || ent.name === "__pycache__") continue;
+      if (NON_VISUAL_DIRS.has(ent.name)) continue;
+      if (isProjRoot && NON_VISUAL_FILES.has(ent.name)) continue;
       const fp = path.join(dir, ent.name);
-      if (ent.isDirectory()) walk(fp);
-      else if (/\.(html|js|mjs|json|png|jpe?g|webp)$/i.test(ent.name)) {
-        const st = fs.statSync(fp);
-        h.update(`${path.relative(projDir, fp)}:${st.size}:${Math.floor(st.mtimeMs)}\n`);
+      if (ent.isDirectory()) walk(fp, baseDir, labelPrefix, false);
+      else if (/\.(html|js|mjs|json|png|jpe?g|webp|ttf|woff2?)$/i.test(ent.name)) {
+        hashFile(`${labelPrefix}${path.relative(baseDir, fp)}`, fp);
       }
     }
   };
-  walk(projDir);
+  walk(projDir, projDir, "", true);
   const eng = path.join(SKILL_ROOT, "scripts", "doc_engine.js");
-  if (fs.existsSync(eng)) {
-    const st = fs.statSync(eng);
-    h.update(`doc_engine.js:${st.size}:${Math.floor(st.mtimeMs)}\n`);
-  }
+  if (fs.existsSync(eng)) hashFile("skill/scripts/doc_engine.js", eng);
+  const geo = path.join(SKILL_ROOT, "assets", "asia_geo.js");
+  if (fs.existsSync(geo)) hashFile("skill/assets/asia_geo.js", geo);
+  walk(path.join(SKILL_ROOT, "vendor"), SKILL_ROOT, "skill/", false);
   return h.digest("hex").slice(0, 16);
 }
 
@@ -51,14 +65,13 @@ function probeDuration(mediaPath) {
   return Number(out);
 }
 
-async function renderChunk({ baseUrl, urlPath, aspect, fps, idx, t0, t1, outFile, hashFile, cacheHash, format, quality, crf, preset }) {
+async function renderChunk({ browser, baseUrl, urlPath, aspect, fps, idx, t0, t1, outFile, hashFile, cacheHash, format, quality, crf, preset }) {
   const W = aspect === "9:16" ? 1080 : 1920;
   const H = aspect === "9:16" ? 1920 : 1080;
   const f0 = Math.round(t0 * fps), f1 = Math.round(t1 * fps), n = Math.max(1, f1 - f0);
-  const browser = await launchHeadlessBrowser();
   const fatalErrors = [];
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   try {
-    const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => fatalErrors.push(`pageerror: ${e.message}`));
     page.on("requestfailed", (req) => {
@@ -82,7 +95,10 @@ async function renderChunk({ baseUrl, urlPath, aspect, fps, idx, t0, t1, outFile
     const isPng = format === "png";
     const ffArgs = [
       "-y", "-f", "image2pipe", "-vcodec", isPng ? "png" : "mjpeg", "-framerate", String(fps), "-i", "-",
+      "-vf", "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
       "-c:v", "libx264", "-preset", preset, "-crf", String(crf), "-pix_fmt", "yuv420p",
+      "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709:fullrange=off",
+      "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
       "-r", String(fps), "-g", String(fps * 2), "-movflags", "+faststart", tmpOut,
     ];
     const startMs = Date.now();
@@ -90,6 +106,7 @@ async function renderChunk({ baseUrl, urlPath, aspect, fps, idx, t0, t1, outFile
       const ff = spawn("ffmpeg", ffArgs, { stdio: ["pipe", "ignore", "pipe"] });
       let err = "";
       ff.stderr.on("data", (d) => (err += d.toString()));
+      ff.stdin.on("error", () => {}); // handled by ffmpeg close/exit rejection
       ff.on("error", reject);
       ff.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`chunk ${idx} ffmpeg exit ${code}: ${err.slice(-300)}`))));
       (async () => {
@@ -108,9 +125,8 @@ async function renderChunk({ baseUrl, urlPath, aspect, fps, idx, t0, t1, outFile
     fs.writeFileSync(hashFile, cacheHash, "utf-8");
     const dt = (Date.now() - startMs) / 1000;
     console.log(`[chunk ${String(idx).padStart(2, "0")}] ${t0.toFixed(1)}s-${t1.toFixed(1)}s | ${n}f (${format}) | ${dt.toFixed(1)}s (${(n / dt).toFixed(1)} fps) | ${(fs.statSync(outFile).size / 1024 / 1024).toFixed(1)} MB`);
-    await ctx.close();
   } finally {
-    await browser.close();
+    await ctx.close();
   }
 }
 
@@ -173,25 +189,67 @@ try {
   console.log(`Rendering ${jobs.length}/${totalChunks} chunks | dur=${duration.toFixed(2)}s | fps=${fps} | format=${format} | workers=${workers} | crf=${crf} | hash=${cacheHash}`);
   let cur = 0;
   await Promise.all(Array.from({ length: Math.min(workers, jobs.length || 1) }, async () => {
-    while (cur < jobs.length) {
-      const j = jobs[cur++];
-      await renderChunk({ baseUrl: srv.baseUrl, urlPath: resolved.urlPath, aspect, fps, idx: j.idx, t0: j.t0, t1: j.t1, outFile: j.cf, hashFile: j.hf, cacheHash, format, quality, crf, preset });
+    let browser = null;
+    let used = 0;
+    try {
+      while (cur < jobs.length) {
+        const j = jobs[cur++];
+        if (!browser || used >= MAX_CHUNKS_PER_BROWSER) {
+          if (browser) await browser.close();
+          browser = await launchHeadlessBrowser();
+          used = 0;
+        }
+        await renderChunk({ browser, baseUrl: srv.baseUrl, urlPath: resolved.urlPath, aspect, fps, idx: j.idx, t0: j.t0, t1: j.t1, outFile: j.cf, hashFile: j.hf, cacheHash, format, quality, crf, preset });
+        used++;
+      }
+    } finally {
+      if (browser) await browser.close();
     }
   }));
   if (!noConcat) {
-    const listFile = path.join(chunksDir, "concat.txt");
-    fs.writeFileSync(listFile, chunkFiles.map((f) => `file '${f.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n"), "utf-8");
-    const cargs = ["-y", "-f", "concat", "-safe", "0", "-i", listFile];
-    if (audioPath && fs.existsSync(audioPath)) {
-      const adur = probeDuration(path.resolve(audioPath));
-      if (Math.abs(adur - duration) > 1.5 && !allowDurDiff) {
-        throw new Error(`Audio/video duration mismatch: audio=${adur.toFixed(2)}s vs video=${duration.toFixed(2)}s (pass --allow-duration-mismatch to override)`);
+    const missingIdx = [];
+    const staleIdx = [];
+    for (let i = 0; i < chunkFiles.length; i++) {
+      const cf = chunkFiles[i];
+      if (!fs.existsSync(cf) || fs.statSync(cf).size < 1024) {
+        missingIdx.push(i);
+      } else {
+        const hf = `${cf}.hash`;
+        const hVal = fs.existsSync(hf) ? fs.readFileSync(hf, "utf-8").trim() : "";
+        if (hVal !== cacheHash) staleIdx.push(i);
       }
-      cargs.push("-i", path.resolve(audioPath), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest");
-    } else cargs.push("-c", "copy");
-    cargs.push("-movflags", "+faststart", outMp4);
-    execFileSync("ffmpeg", cargs, { stdio: "inherit" });
-    console.log(`SUCCESS: ${outMp4} (${(fs.statSync(outMp4).size / 1024 / 1024).toFixed(1)} MB)`);
+    }
+    let doConcat = true;
+    if (missingIdx.length) {
+      if (onlySet) {
+        console.warn(`WARN: --only skipped concat because chunk(s) missing: ${missingIdx.join(", ")} (re-run full render or pass --no-concat).`);
+        doConcat = false;
+      } else {
+        throw new Error(`Cannot concat — missing chunk(s): ${missingIdx.join(", ")}`);
+      }
+    }
+    if (doConcat && staleIdx.length) {
+      console.warn(`WARN: Concat includes chunk(s) rendered with an older hash: ${staleIdx.join(", ")} (pass --force to re-render all).`);
+    }
+    if (doConcat) {
+      const listFile = path.join(chunksDir, "concat.txt");
+      fs.writeFileSync(listFile, chunkFiles.map((f) => `file '${f.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n"), "utf-8");
+      const cargs = ["-y", "-f", "concat", "-safe", "0", "-i", listFile];
+      if (audioPath) {
+        const absAudio = path.resolve(audioPath);
+        if (!fs.existsSync(absAudio)) {
+          throw new Error(`Audio file not found: ${absAudio}`);
+        }
+        const adur = probeDuration(absAudio);
+        if (Math.abs(adur - duration) > 1.5 && !allowDurDiff) {
+          throw new Error(`Audio/video duration mismatch: audio=${adur.toFixed(2)}s vs video=${duration.toFixed(2)}s (pass --allow-duration-mismatch to override)`);
+        }
+        cargs.push("-i", absAudio, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest");
+      } else cargs.push("-c", "copy");
+      cargs.push("-movflags", "+faststart", outMp4);
+      execFileSync("ffmpeg", cargs, { stdio: "inherit" });
+      console.log(`SUCCESS: ${outMp4} (${(fs.statSync(outMp4).size / 1024 / 1024).toFixed(1)} MB)`);
+    }
   }
 } finally {
   await srv.close();

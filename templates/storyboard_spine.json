@@ -2,6 +2,12 @@
   "title": "REPLACE WITH VIDEO TITLE",
   "duration": 120.0,
   "full_video_offset": 0.0,
+  "story_anchor": {
+    "central_question": "REPLACE: 1-line core question/thesis the whole documentary answers",
+    "hook_promise": "REPLACE: What Ch00 opens on and which chapter pays it off",
+    "tone_palette": "REPLACE: Hero accent A/B colors + overall visual mood",
+    "recurring_motifs": "REPLACE: Optional recurring visual symbols/stamps/charts"
+  },
   "chapters": [
     {
       "chapter": "ch00",
@@ -10,6 +16,7 @@
       "end": 60.0,
       "full_video_offset": 0.0,
       "label": "CH 00 · HOOK",
+      "arc_role": "REPLACE: What mystery/stakes this opening plants",
       "opening_plate": "charcoal",
       "closing_plate": "slate",
       "hero_style": "fast_photo_montage + live_screenshot + paper_tear_wipe",
@@ -23,6 +30,7 @@
       "end": 120.0,
       "full_video_offset": 60.0,
       "label": "CH 01 · CONTEXT",
+      "arc_role": "REPLACE: How this chapter advances/callbacks to the hook",
       "opening_plate": "slate",
       "closing_plate": "paper",
       "hero_style": "official_map + iso_bars + archival_split",

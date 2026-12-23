@@ -56,9 +56,16 @@ def is_allowed_license(lic: str, allow_sa: bool = False) -> bool:
     s = (lic or "").strip().lower()
     if not s or UNSAFE_RE.search(s):
         return False
-    if "sa" in re.split(r"[\s\-_/]+", s) and not allow_sa:
+    if "copyright" in s or "owned by" in s or "rights" in s:
         return False
-    return any(tok in s for tok in ("cc0", "pdm", "public domain", "by", "cc-by", "cc by"))
+    has_sa = bool(re.search(r"(?:\bby-sa\b|-sa\b|\bsa\b)", s))
+    if has_sa and not allow_sa:
+        return False
+    if re.search(r"(?:\bcc0\b|\bcc-zero\b|\bpdm\b|public[\s-]*domain)", s):
+        return True
+    if re.search(r"\bcc[\s-]+by(?:-sa)?\b", s):
+        return True
+    return bool(re.fullmatch(r"by(?:-sa)?(?:\s+\d+(?:\.\d+)?)?", s))
 
 
 def http_get_bytes(url: str, headers: dict = None, timeout: int = 25, retries: int = 3) -> bytes:

@@ -5,13 +5,19 @@
  *   - Aspect-safe `drawCover`, framed `drawPhotoPrint`, `drawScreenshotSpotlight` (live yellow/red highlighter)
  *   - Diagonal torn-paper wipe, whip/flash cuts, impact micro-shake, 16fps film dust & amber light leaks
  *   - Official vector cartography (`drawWorldMap`, `drawGeoArc`, `drawCityPin`)
+ *   - Bundled variable fonts (`loadEditorialFonts`: Oswald, Inter, JetBrains Mono, Noto Sans Devanagari)
  *   - Editorial typography (`drawMarkerStrip`, `drawRubberStamp`, `drawArchivalTag`, `drawDocSubtitle`)
+ *   - Kinetic documentary widgets (`drawCounter`, `drawTimelineRail`, `drawCalloutCircle`, `drawCalloutArrow`, `drawLowerThird`, `drawCutoutParallax`)
  *   - Pure deterministic functions of time `t` — ZERO Math.random() / Date.now().
  */
 
 import { clamp, lerp, smoothstep, createRng, noise2D, withAlpha, Easing, TAU } from "../vendor/motion.js";
 
 export const PAL = {
+  // Topic-neutral hero & editorial palette (preferred for all new documentaries)
+  accentA: "#C8322D", accentADark: "#8F1F1B", accentAGlow: "#E85A4F",
+  accentB: "#D97706", accentBDark: "#9A4F04", accentTeal: "#0E7C7B",
+  // Legacy aliases kept for backward compatibility with older projects
   china: "#C8322D", chinaDark: "#8F1F1B", chinaGlow: "#E85A4F",
   india: "#D97706", indiaDark: "#9A4F04", indiaTeal: "#0E7C7B",
   gold: "#F2B705", goldBright: "#FFDA36", emerald: "#1B7A57",
@@ -67,6 +73,8 @@ export const COLOR_GRADES = {
     leak: 0.10,
   },
 };
+// Topic-neutral alias for `modern_india_data` (crisp warm editorial paper grade)
+COLOR_GRADES.editorial_clean = COLOR_GRADES.modern_india_data;
 
 export function gradeFilter(gradeName, extraFilter = "") {
   const g = typeof gradeName === "string" ? COLOR_GRADES[gradeName] : gradeName;
@@ -116,7 +124,7 @@ export function drawFilmGrain(ctx, t, alpha = 0.07, W = 1920, H = 1080) {
   ctx.restore();
 }
 
-export function applyColorGrade(ctx, gradeName = "modern_india_data", t = 0, opts = {}) {
+export function applyColorGrade(ctx, gradeName = "editorial_clean", t = 0, opts = {}) {
   const g = typeof gradeName === "string" ? COLOR_GRADES[gradeName] : gradeName;
   if (!g) return;
   const W = opts.W ?? 1920, H = opts.H ?? 1080;
@@ -301,14 +309,15 @@ export function evalCameraPath(t, keyframes, opts = {}) {
   if (breath > 0.001) {
     const seed = opts.seed ?? 19;
     const speed = opts.breathSpeed ?? 0.38;
-    const nx = noise2D(t * speed, 1.7, seed) * 2 - 1;
-    const ny = noise2D(t * speed * 0.87, 4.3, seed + 7) * 2 - 1;
-    const nt = noise2D(t * speed * 0.62, 7.1, seed + 19) * 2 - 1;
+    // noise2D() already returns [-1, 1] (vendor/motion.js)
+    const nx = noise2D(t * speed, 1.7, seed);
+    const ny = noise2D(t * speed * 0.87, 4.3, seed + 7);
+    const nt = noise2D(t * speed * 0.62, 7.1, seed + 19);
     state.x += nx * 5.0 * breath;
     state.y += ny * 3.5 * breath;
     state.tilt += nt * 0.0028 * breath;
-    // Keep breathing zoom >= keyframe zoom so full-bleed shots never shrink below 1.0
-    state.zoom *= 1 + noise2D(t * speed * 0.55, 9.2, seed + 31) * 0.010 * breath;
+    // Map noise2D [-1, 1] -> [0, 1] so breathing zoom stays >= keyframe zoom (never shrinks < 1.0)
+    state.zoom *= 1 + (0.5 + 0.5 * noise2D(t * speed * 0.55, 9.2, seed + 31)) * 0.010 * breath;
   }
   return opts.clamp ? clampCameraToFrame(state, W, H) : state;
 }
@@ -410,20 +419,62 @@ export function withCamera(ctx, cam, drawFn, opts = {}) {
 }
 
 export const FONT = {
-  display: '"Bahnschrift", "Arial Narrow", "Arial Black", sans-serif',
-  heavy: '"Impact", "Arial Black", "Bahnschrift", sans-serif',
-  serif: '"Georgia", "Cambria", "Times New Roman", serif',
-  sans: '"Segoe UI", "Nirmala UI", "Arial", sans-serif',
-  mono: '"Consolas", "Courier New", monospace',
+  display: '"Oswald", "Noto Sans Devanagari", "Bahnschrift", "Arial Narrow", sans-serif',
+  heavy: '"Oswald", "Noto Sans Devanagari", "Impact", "Arial Black", sans-serif',
+  serif: '"Georgia", "Noto Sans Devanagari", "Cambria", "Times New Roman", serif',
+  sans: '"Inter", "Noto Sans Devanagari", "Segoe UI", "Nirmala UI", "Arial", sans-serif',
+  mono: '"JetBrains Mono", "Consolas", "Courier New", monospace',
 };
+
+const _FONT_SPECS = [
+  { family: "Oswald", file: "Oswald-Variable.ttf", weight: "200 700" },
+  { family: "Inter", file: "Inter-Variable.ttf", weight: "100 900" },
+  { family: "JetBrains Mono", file: "JetBrainsMono-Variable.ttf", weight: "100 800" },
+  { family: "Noto Sans Devanagari", file: "NotoSansDevanagari-Variable.ttf", weight: "100 900" },
+];
+const _DEVANAGARI_RE = /[\u0900-\u097F]/;
+const _hasDevanagari = (s) => _DEVANAGARI_RE.test(String(s ?? ""));
+
+let _fontsPromise = null;
+export function loadEditorialFonts(opts = {}) {
+  if (typeof document === "undefined" || typeof FontFace === "undefined" || !document.fonts) {
+    return Promise.resolve([]);
+  }
+  if (_fontsPromise && !opts.force) return _fontsPromise;
+  const baseUrl = opts.baseUrl || new URL("../vendor/fonts/", import.meta.url).href;
+  const normalizedBase = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+  _fontsPromise = Promise.all(
+    _FONT_SPECS.map(async (spec) => {
+      try {
+        const url = new URL(spec.file, normalizedBase).href;
+        const ff = new FontFace(spec.family, `url("${url}")`, {
+          weight: spec.weight,
+          style: "normal",
+          display: "block",
+        });
+        const loaded = await ff.load();
+        document.fonts.add(loaded);
+        return { family: spec.family, status: "loaded" };
+      } catch (err) {
+        if (opts.strict) throw err;
+        return { family: spec.family, status: "fallback", error: String(err) };
+      }
+    })
+  ).then(async (res) => {
+    await document.fonts.ready;
+    return res;
+  });
+  return _fontsPromise;
+}
 
 export const prog = (t, s, e) => clamp((t - s) / Math.max(0.01, e - s), 0, 1);
 export const eo = (x) => Easing.easeOutCubic(clamp(x, 0, 1));
 export const eio = (x) => Easing.easeInOutCubic(clamp(x, 0, 1));
 
 export function loadImages(map) {
-  return Promise.all(
-    Object.entries(map).map(
+  const fontsP = loadEditorialFonts();
+  const imgsP = Promise.all(
+    Object.entries(map || {}).map(
       ([k, src]) =>
         new Promise((res, rej) => {
           const im = new Image();
@@ -433,6 +484,7 @@ export function loadImages(map) {
         })
     )
   ).then(Object.fromEntries);
+  return Promise.all([fontsP, imgsP]).then(([, imgs]) => imgs);
 }
 
 // Offscreen cached textured plates (built once per worker = fast render)
@@ -556,7 +608,8 @@ export function drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect
     paperTint = true,
     paperColor = PAL.docWhite,
     bgBlur = 8,
-    bgGrade = "modern_india_data",
+    bgGrade = "editorial_clean",
+    dimOthers = 0,
   } = opts;
   const p = prog(t, start, end);
   const z = lerp(1.0, 1.065, eo(p));
@@ -603,6 +656,7 @@ export function drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect
     ctx.restore();
   }
 
+  const activeHls = [];
   for (const hl of highlights || []) {
     const hp = eo(prog(t, hl.t0, hl.t1));
     if (hp <= 0.01) continue;
@@ -610,9 +664,41 @@ export function drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect
     const hy = imgAreaY + ((hl.y - ey) / effH) * imgAreaH;
     const hw = (hl.w / effW) * cw * hp;
     const hh = (hl.h / effH) * imgAreaH;
-    ctx.save(); ctx.globalCompositeOperation = "multiply";
-    ctx.fillStyle = hl.color || "rgba(255, 224, 51, 0.88)"; ctx.fillRect(hx, hy, hw, hh); ctx.restore();
-    if (hl.border) { ctx.strokeStyle = PAL.china; ctx.lineWidth = 5; ctx.strokeRect(hx, hy, hw, hh); }
+    activeHls.push({ hl, hx, hy, hw, hh });
+  }
+
+  // Optional subtle spotlight dim outside highlighted line(s) (Nitish Rajput / Johnny Harris focus)
+  if (dimOthers > 0.01 && activeHls.length) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-cw * 0.5, imgAreaY, cw, imgAreaH);
+    for (const { hx, hy, hw, hh } of activeHls) {
+      ctx.roundRect(hx - 4, hy - 2, hw + 8, hh + 4, 4);
+    }
+    ctx.fillStyle = `rgba(14, 18, 26, ${clamp(dimOthers, 0, 0.72).toFixed(3)})`;
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
+  for (const { hl, hx, hy, hw, hh } of activeHls) {
+    const rad = Math.min(hl.radius ?? 3, hh * 0.35, hw * 0.5);
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = hl.color || "rgba(255, 226, 82, 0.62)";
+    ctx.beginPath();
+    ctx.roundRect(hx, hy, hw, hh, rad);
+    ctx.fill();
+    ctx.restore();
+    // Clean borderless highlighter by default (only draw thin border if caller explicitly passes a CSS color string)
+    if (typeof hl.border === "string" && hl.border.trim()) {
+      ctx.save();
+      ctx.strokeStyle = hl.border;
+      ctx.lineWidth = hl.borderWidth ?? 2.5;
+      ctx.beginPath();
+      ctx.roundRect(hx, hy, hw, hh, rad);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   ctx.restore();
   stage.drawText(urlLabel, -cw * 0.5 + 114, -ch * 0.5 + 23, { size: 15, weight: 600, family: FONT.mono, color: "#CBD5E1", baseline: "middle", maxWidth: urlBarW - 24, decorative: true });
@@ -659,13 +745,15 @@ export function drawRubberStamp(stage, text, x, y, hitProgress, opts = {}) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.scale(slam, slam);
   ctx.globalAlpha = clamp(p * 3.5, 0, 1) * 0.94;
   ctx.font = `900 ${size}px ${FONT.heavy}`;
+  const ls = _hasDevanagari(text) ? 0 : 2;
+  if ("letterSpacing" in ctx) ctx.letterSpacing = `${ls}px`;
   const tw = ctx.measureText(text).width + 44, th = size + 26;
   if (backing) { ctx.fillStyle = "rgba(245,239,227,0.92)"; ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 22; ctx.fillRect(-tw / 2 - 14, -th / 2 - 10, tw + 28, th + 20); ctx.shadowBlur = 0; }
   ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.strokeRect(-tw / 2, -th / 2, tw, th);
   ctx.lineWidth = 2; ctx.strokeRect(-tw / 2 + 8, -th / 2 + 8, tw - 16, th - 16);
   ctx.restore();
   ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.scale(slam, slam);
-  stage.drawText(text, 0, 2, { size, weight: 900, family: FONT.heavy, color, align: "center", baseline: "middle", alpha: clamp(p * 3.5, 0, 1) * 0.94, letterSpacing: 2, role: "stamp" });
+  stage.drawText(text, 0, 2, { size, weight: 900, family: FONT.heavy, color, align: "center", baseline: "middle", alpha: clamp(p * 3.5, 0, 1) * 0.94, letterSpacing: ls, role: "stamp" });
   ctx.restore();
 }
 
@@ -698,33 +786,159 @@ export function drawCutFX(ctx, t, cutTimes, W = 1920, H = 1080) {
   }
 }
 
+function _wrapSubtitleLines(ctx, text, maxW, maxLines = 3) {
+  const raw = String(text ?? "").trim();
+  if (!raw) return [];
+  if (ctx.measureText(raw).width <= maxW || !raw.includes(" ")) return [raw];
+  const words = raw.split(/\s+/).filter(Boolean);
+  // Prefer balanced 2 lines when it fits cleanly without shrinking
+  if (words.length >= 2) {
+    let best = 1, bestMax = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const w1 = ctx.measureText(words.slice(0, i).join(" ")).width;
+      const w2 = ctx.measureText(words.slice(i).join(" ")).width;
+      const mx = Math.max(w1, w2);
+      const diff = Math.abs(w1 - w2);
+      if (mx <= maxW && (mx < bestMax - 12 || (Math.abs(mx - bestMax) <= 12 && diff < Math.abs(bestMax - mx)))) {
+        bestMax = mx;
+        best = i;
+      }
+    }
+    if (bestMax <= maxW) {
+      return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+    }
+  }
+  // Greedy wrap up to maxLines (keeps long Hindi/English sentences readable instead of squishing)
+  const lines = [];
+  let cur = words[0];
+  for (let i = 1; i < words.length; i++) {
+    const cand = `${cur} ${words[i]}`;
+    if (ctx.measureText(cand).width <= maxW || lines.length >= maxLines - 1) {
+      cur = cand;
+    } else {
+      lines.push(cur);
+      cur = words[i];
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function _resolveActiveWordIndex(active, t, totalWords) {
+  if (totalWords <= 0) return -1;
+  if (Array.isArray(active.words) && active.words.length) {
+    const wList = active.words;
+    let lastStarted = -1;
+    for (let i = 0; i < wList.length; i++) {
+      const ws = Number(wList[i].start ?? active.start);
+      const we = Number(wList[i].end ?? ws + 0.25);
+      if (t >= ws && t < we) return Math.min(i, totalWords - 1);
+      if (t >= ws) lastStarted = i;
+    }
+    return lastStarted >= 0 ? Math.min(lastStarted, totalWords - 1) : 0;
+  }
+  // Deterministic fallback when cues only provide { start, end, text }
+  const words = String(active.text ?? "").trim().split(/\s+/).filter(Boolean);
+  const weights = words.map((w) => Math.max(2, w.length));
+  const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+  const u = clamp((t - active.start) / Math.max(0.05, active.end - active.start), 0, 0.9999);
+  let acc = 0;
+  for (let i = 0; i < weights.length; i++) {
+    acc += weights[i] / wSum;
+    if (u < acc) return i;
+  }
+  return Math.max(0, totalWords - 1);
+}
+
 export function drawDocSubtitle(stage, t, cues, opts = {}) {
   const active = (cues || []).find((c) => t >= c.start && t < c.end);
   if (!active || !active.text) return;
   const enter = eo((t - active.start) / 0.14), exit = eo((active.end - t) / 0.12);
   const alpha = Math.min(enter, exit);
   if (alpha <= 0.03) return;
-  const ctx = stage.ctx, size = opts.size || 28, maxW = 1360, family = FONT.sans;
-  ctx.save(); ctx.font = `600 ${size}px ${family}`;
-  let lines = [active.text.trim()];
-  if (ctx.measureText(lines[0]).width > maxW && lines[0].includes(" ")) {
-    const w = lines[0].split(/\s+/);
-    let best = Math.floor(w.length / 2), diff = Infinity;
-    for (let i = 1; i < w.length; i++) {
-      const d = Math.abs(ctx.measureText(w.slice(0, i).join(" ")).width - ctx.measureText(w.slice(i).join(" ")).width);
-      if (d < diff) { diff = d; best = i; }
-    }
-    lines = [w.slice(0, best).join(" "), w.slice(best).join(" ")];
+  const ctx = stage.ctx;
+  const size = opts.size || 28;
+  const maxW = opts.maxWidth || 1360;
+  const family = opts.family || FONT.sans;
+  const wordHighlight = opts.wordHighlight !== false;
+  const highlightColor = opts.highlightColor || PAL.goldBright;
+  const spokenColor = opts.spokenColor || "#FAF8F2";
+  const upcomingColor = opts.upcomingColor || "rgba(250,248,242,0.72)";
+  const highlightBg = opts.highlightBg || null;
+  const bg = opts.bg || "rgba(10,13,18,0.82)";
+
+  ctx.save();
+  ctx.font = `600 ${size}px ${family}`;
+  if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+  const lines = _wrapSubtitleLines(ctx, active.text, maxW, opts.maxLines || 3);
+  if (!lines.length) { ctx.restore(); return; }
+  const lineH = size + (lines.length >= 3 ? 6 : 8);
+  const rawLw = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  const scaleFit = rawLw > maxW ? Math.max(0.72, maxW / rawLw) : 1;
+  const effSize = size * scaleFit;
+  const effLineH = lineH * scaleFit;
+  const lw = Math.min(maxW, rawLw * scaleFit);
+  const bw = lw + 52;
+  const bh = lines.length * effLineH + 16;
+  const bottomEdge = stage.H - 22;
+  const cy = bottomEdge - bh * 0.5;
+  const lift = lerp(8, 0, enter);
+  const boxX = stage.W * 0.5 - bw * 0.5;
+  const boxY = cy - bh * 0.5 + lift;
+
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, bw, bh, 10);
+  ctx.fill();
+  ctx.restore();
+
+  if (!wordHighlight) {
+    lines.forEach((ln, i) => {
+      const ly = cy + lift + (i - (lines.length - 1) * 0.5) * effLineH;
+      stage.drawText(ln, stage.W * 0.5, ly, {
+        size: effSize, weight: 600, family, color: spokenColor,
+        align: "center", baseline: "middle", alpha, maxWidth: maxW,
+        letterSpacing: 0, decorative: true,
+      });
+    });
+    return;
   }
-  const lw = Math.max(...lines.map((l) => ctx.measureText(l).width));
-  const bw = Math.min(maxW + 52, lw + 48), bh = lines.length * (size + 8) + 16;
-  const cy = stage.H - 54 - (lines.length === 2 ? 14 : 0), lift = lerp(8, 0, enter);
-  ctx.globalAlpha = alpha; ctx.fillStyle = "rgba(10,13,18,0.80)";
-  ctx.beginPath(); ctx.roundRect(stage.W * 0.5 - bw * 0.5, cy - bh * 0.5 + lift, bw, bh, 8); ctx.fill(); ctx.restore();
-  lines.forEach((ln, i) => {
-    const ly = cy + lift + (lines.length === 1 ? 0 : (i === 0 ? -(size + 8) * 0.5 : (size + 8) * 0.5));
-    stage.drawText(ln, stage.W * 0.5, ly, { size, weight: 600, family, color: "#FAF8F2", align: "center", baseline: "middle", alpha, maxWidth: maxW, decorative: true });
+
+  const allWords = lines.flatMap((ln) => ln.split(/\s+/).filter(Boolean));
+  const activeIdx = _resolveActiveWordIndex(active, t, allWords.length);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+  let wordCursor = 0;
+  lines.forEach((ln, li) => {
+    const words = ln.split(/\s+/).filter(Boolean);
+    const ly = cy + lift + (li - (lines.length - 1) * 0.5) * effLineH;
+    ctx.font = `600 ${effSize.toFixed(1)}px ${family}`;
+    const spaceW = ctx.measureText(" ").width;
+    const widths = words.map((wd) => ctx.measureText(wd).width);
+    const totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, words.length - 1);
+    let wx = stage.W * 0.5 - totalW * 0.5;
+    words.forEach((wd, wi) => {
+      const idx = wordCursor++;
+      const ww = widths[wi];
+      const isAct = idx === activeIdx;
+      const isSpoken = idx < activeIdx;
+      if (isAct && highlightBg) {
+        ctx.fillStyle = highlightBg;
+        ctx.beginPath();
+        ctx.roundRect(wx - 5, ly - effSize * 0.56, ww + 10, effSize * 1.12, 5);
+        ctx.fill();
+      }
+      ctx.font = `${isAct ? 700 : 600} ${effSize.toFixed(1)}px ${family}`;
+      ctx.fillStyle = isAct ? highlightColor : (isSpoken ? spokenColor : upcomingColor);
+      ctx.fillText(wd, wx, ly);
+      wx += ww + spaceW;
+    });
   });
+  ctx.restore();
 }
 
 export function makeGeoProj(lonC, latC, scale, cx, cy) {
@@ -743,7 +957,7 @@ function traceRings(ctx, rings, proj) {
 }
 
 export function drawWorldMap(ctx, geoData, proj, opts = {}) {
-  const { landFill = "#203647", landStroke = "rgba(255,255,255,0.12)", landAlpha = 0.72, chinaFill = PAL.china, chinaAlpha = 0.9, indiaFill = PAL.india, indiaAlpha = 0.9, highlight = {}, paperMode = false, graticule = true } = opts;
+  const { landFill = "#203647", landStroke = "rgba(255,255,255,0.12)", landAlpha = 0.72, highlight = {}, paperMode = false, graticule = true } = opts;
   ctx.save();
   if (graticule) {
     ctx.strokeStyle = paperMode ? "rgba(23,26,31,0.08)" : "rgba(180,210,228,0.06)"; ctx.lineWidth = 1;
@@ -758,15 +972,33 @@ export function drawWorldMap(ctx, geoData, proj, opts = {}) {
     ctx.fillStyle = h ? h.fill : landFill; ctx.fill();
     ctx.strokeStyle = h?.stroke || landStroke; ctx.lineWidth = h ? 1.8 : 0.9; ctx.stroke();
   }
-  if (geoData.china && chinaAlpha > 0) {
-    ctx.globalAlpha = chinaAlpha; traceRings(ctx, geoData.china, proj);
-    ctx.fillStyle = chinaFill; ctx.fill(); ctx.strokeStyle = paperMode ? "#5D1210" : "#FFD5D2"; ctx.lineWidth = 2; ctx.stroke();
-  }
+  const drawSpecial = (polys, iso, legFill, legAlpha, defStroke, lwHi) => {
+    if (!polys) return;
+    const h = highlight[iso];
+    const hasLegacy = legAlpha !== undefined || legFill !== undefined;
+    const a = h ? (h.alpha ?? 1) : (legAlpha !== undefined ? legAlpha : (hasLegacy ? 0.9 : landAlpha));
+    if (a <= 0) return;
+    traceRings(ctx, polys, proj);
+    ctx.globalAlpha = a;
+    if (h) {
+      ctx.fillStyle = h.fill;
+      ctx.strokeStyle = h.stroke || defStroke;
+      ctx.lineWidth = lwHi;
+    } else if (hasLegacy) {
+      ctx.fillStyle = legFill ?? (iso === "CHN" ? PAL.accentA : PAL.accentB);
+      ctx.strokeStyle = defStroke;
+      ctx.lineWidth = lwHi;
+    } else {
+      ctx.fillStyle = landFill;
+      ctx.strokeStyle = landStroke;
+      ctx.lineWidth = 0.9;
+    }
+    ctx.fill();
+    ctx.stroke();
+  };
+  drawSpecial(geoData.china, "CHN", opts.chinaFill, opts.chinaAlpha, paperMode ? "#5D1210" : "#FFD5D2", 2);
   // Always draw official composite India silhouette cleanly ON TOP of neighbors!
-  if (geoData.india && indiaAlpha > 0) {
-    ctx.globalAlpha = indiaAlpha; traceRings(ctx, geoData.india, proj);
-    ctx.fillStyle = indiaFill; ctx.fill(); ctx.strokeStyle = paperMode ? "#693502" : "#FFE7C2"; ctx.lineWidth = 2.2; ctx.stroke();
-  }
+  drawSpecial(geoData.india, "IND", opts.indiaFill, opts.indiaAlpha, paperMode ? "#693502" : "#FFE7C2", 2.2);
   ctx.restore();
 }
 
@@ -916,6 +1148,608 @@ export function drawFactoryIcon(ctx, x, y, sc, col, t = 0, active = true) {
 export function drawHeader(stage, kicker, title, opts = {}) {
   const { dark = true, alpha = 1, x = 96, y = 78, kickerColor = PAL.goldBright, maxWidth = 1400 } = opts;
   if (alpha <= 0.02) return;
-  if (kicker) stage.drawText(kicker.toUpperCase(), x, y, { size: 17, weight: 700, family: FONT.mono, color: kickerColor, letterSpacing: 3, baseline: "top", alpha });
+  if (kicker) stage.drawText(kicker.toUpperCase(), x, y, { size: 17, weight: 700, family: FONT.mono, color: kickerColor, letterSpacing: _hasDevanagari(kicker) ? 0 : 3, baseline: "top", alpha });
   if (title) stage.drawText(title, x, y + (kicker ? 28 : 0), { size: 54, weight: 800, family: FONT.display, color: dark ? PAL.white : PAL.ink, baseline: "top", maxWidth, alpha });
+}
+
+// =====================================================================
+// Kinetic Documentary Widgets (Deterministic — Vox × Johnny Harris pack)
+// =====================================================================
+
+export function drawCounter(stage, value, x, y, progress, opts = {}) {
+  const {
+    from = 0,
+    prefix = "",
+    suffix = "",
+    decimals = 0,
+    locale = "en-US",
+    fmt = null,
+    size = 118,
+    weight = 700,
+    family = FONT.display,
+    color = PAL.white,
+    align = "center",
+    baseline = "middle",
+    alpha = 1,
+    maxWidth = 1400,
+    ease = "eo",
+    label = null,
+    labelColor = PAL.goldBright,
+    labelSize = 20,
+    delta = null,
+    deltaColor = null,
+    deltaBg = null,
+    source = null,
+    dark = true,
+    bar = false,
+    barColor = PAL.accentA,
+    barWidth = 220,
+    role = "counter",
+  } = opts;
+  const effDeltaColor = deltaColor || (dark ? "#34D399" : PAL.emerald);
+  const effDeltaBg = deltaBg || (dark ? "rgba(12,18,22,0.90)" : "rgba(255,255,255,0.92)");
+  const p = clamp(progress, 0, 1);
+  if (p <= 0.005 || alpha <= 0.02) return { current: from, formatted: "" };
+  const ef = _CAM_EASES[ease] || _CAM_EASES.eo;
+  const ep = ef(p);
+  const current = lerp(Number(from), Number(value), ep);
+  const formatted = fmt
+    ? fmt(current)
+    : `${prefix}${current.toLocaleString(locale, {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      })}${suffix}`;
+
+  const ctx = stage.ctx;
+  const labelAlpha = alpha * smoothstep(0.0, 0.25, p);
+  const tailAlpha = alpha * smoothstep(0.42, 0.90, p);
+
+  if (label) {
+    const ly = y - size * 0.62 - labelSize * 0.7;
+    stage.drawText(_hasDevanagari(label) ? label : label.toUpperCase(), x, ly, {
+      size: labelSize, weight: 700, family: FONT.mono, color: labelColor,
+      align, baseline: "bottom", alpha: labelAlpha,
+      letterSpacing: _hasDevanagari(label) ? 0 : 2.5, maxWidth, role: "label",
+    });
+  }
+
+  stage.drawText(formatted, x, y, {
+    size, weight, family, color, align, baseline, alpha: alpha * smoothstep(0.0, 0.16, p),
+    maxWidth, shadowBlur: dark ? 22 : 0, shadowColor: "rgba(0,0,0,0.45)", role,
+  });
+
+  let cursorY = y + size * 0.56;
+  if (bar) {
+    const bw = barWidth * ep;
+    const bx = align === "center" ? x - bw * 0.5 : (align === "right" ? x - bw : x);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = barColor;
+    ctx.fillRect(bx, cursorY, bw, 5);
+    ctx.restore();
+    cursorY += 20;
+  }
+
+  if (delta && tailAlpha > 0.04) {
+    ctx.save();
+    ctx.globalAlpha = tailAlpha;
+    ctx.font = `700 20px ${FONT.mono}`;
+    const dw = ctx.measureText(delta).width + 28;
+    const dh = 34;
+    const dx = align === "center" ? x - dw * 0.5 : (align === "right" ? x - dw : x);
+    ctx.fillStyle = effDeltaBg;
+    ctx.beginPath();
+    ctx.roundRect(dx, cursorY, dw, dh, 6);
+    ctx.fill();
+    ctx.strokeStyle = withAlpha(effDeltaColor, 0.78);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+    stage.drawText(delta, dx + dw * 0.5, cursorY + dh * 0.5, {
+      size: 20, weight: 700, family: FONT.mono, color: effDeltaColor,
+      align: "center", baseline: "middle", alpha: tailAlpha, role: "badge",
+    });
+    cursorY += dh + 14;
+  }
+
+  if (source && tailAlpha > 0.04) {
+    stage.drawText(source, x, cursorY + 4, {
+      size: 16, weight: 500, family: FONT.mono,
+      color: dark ? "rgba(252,251,248,0.62)" : PAL.paperMuted,
+      align, baseline: "top", alpha: tailAlpha, maxWidth, decorative: true,
+    });
+  }
+  return { current, formatted };
+}
+
+export function drawTimelineRail(stage, x, y, w, events, progress, opts = {}) {
+  const list = events || [];
+  if (!list.length) return;
+  const {
+    dark = true,
+    trackColor = dark ? "rgba(255,255,255,0.20)" : "rgba(20,24,32,0.18)",
+    activeColor = PAL.goldBright,
+    textColor = dark ? PAL.white : PAL.ink,
+    mutedColor = dark ? "rgba(252,251,248,0.72)" : PAL.paperMuted,
+    lineWidth = 6,
+    nodeRadius = 11,
+    alternate = true,
+    titleSize = 23,
+    yearSize = 30,
+    subSize = 17,
+    alpha = 1,
+    t = 0,
+    pulseActive = true,
+  } = opts;
+  const p = clamp(progress, 0, 1);
+  if (alpha <= 0.02) return;
+  const ctx = stage.ctx;
+  const n = list.length;
+  const slotW = w / Math.max(1, n);
+  const maxLabelW = opts.maxLabelWidth || Math.max(140, slotW * 1.45 - 16);
+
+  // Rail track + animated active sweep
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = trackColor;
+  ctx.lineWidth = lineWidth;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w, y);
+  ctx.stroke();
+
+  if (p > 0.005) {
+    ctx.strokeStyle = activeColor;
+    ctx.lineWidth = lineWidth;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + w * eo(p), y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const fillFrac = eo(p);
+  let latestActiveIdx = -1;
+  const positions = list.map((ev, i) => {
+    const u = ev.pos !== undefined ? clamp(ev.pos, 0, 1) : (n === 1 ? 0.5 : i / (n - 1));
+    if (u <= fillFrac + 0.001) latestActiveIdx = i;
+    return u;
+  });
+
+  list.forEach((ev, i) => {
+    const u = positions[i];
+    const nx = x + w * u;
+    const isReached = u <= fillFrac + 0.001;
+    const localP = isReached ? smoothstep(u - 0.04, Math.min(1, u + 0.14), Math.max(fillFrac, u + 0.001)) : 0;
+    const col = ev.color || (ev.highlight ? PAL.accentA : activeColor);
+    const above = alternate ? i % 2 === 0 : true;
+    const stemDir = above ? -1 : 1;
+    const stemLen = 42;
+
+    if (pulseActive && i === latestActiveIdx && localP > 0.4) {
+      const pr = (t * 0.85) % 1;
+      ctx.save();
+      ctx.globalAlpha = alpha * (1 - pr) * 0.72;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(nx, y, nodeRadius + 4 + pr * 22, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Stem + Node
+    ctx.save();
+    ctx.globalAlpha = alpha * (isReached ? 1 : 0.38);
+    if (isReached) {
+      ctx.strokeStyle = withAlpha(col, 0.78);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(nx, y + stemDir * nodeRadius);
+      ctx.lineTo(nx, y + stemDir * (nodeRadius + stemLen * eo(localP)));
+      ctx.stroke();
+    }
+    ctx.fillStyle = dark ? "#12161E" : PAL.paper;
+    ctx.beginPath();
+    ctx.arc(nx, y, nodeRadius + 2, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = isReached ? col : trackColor;
+    ctx.beginPath();
+    ctx.arc(nx, y, isReached ? nodeRadius * (0.65 + 0.35 * eo(localP)) : nodeRadius * 0.72, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    if (!isReached || localP <= 0.05) return;
+    const ta = alpha * eo(localP);
+    const baseOff = nodeRadius + stemLen + 10;
+    const drift = lerp(10 * -stemDir, 0, eo(localP));
+    const yy = y + stemDir * baseOff + drift;
+
+    if (above) {
+      if (ev.sub) {
+        stage.drawText(ev.sub, nx, yy, {
+          size: subSize, weight: 500, family: FONT.sans, color: mutedColor,
+          align: "center", baseline: "bottom", alpha: ta, maxWidth: maxLabelW, role: "timeline_sub",
+        });
+      }
+      if (ev.title) {
+        stage.drawText(ev.title, nx, yy - (ev.sub ? subSize + 8 : 0), {
+          size: titleSize, weight: 700, family: FONT.sans, color: textColor,
+          align: "center", baseline: "bottom", alpha: ta, maxWidth: maxLabelW, role: "timeline_title",
+        });
+      }
+      if (ev.year !== undefined && ev.year !== null) {
+        stage.drawText(String(ev.year), nx, yy - (ev.sub ? subSize + 8 : 0) - (ev.title ? titleSize + 10 : 0), {
+          size: yearSize, weight: 700, family: FONT.display, color: col,
+          align: "center", baseline: "bottom", alpha: ta, maxWidth: maxLabelW, role: "timeline_year",
+        });
+      }
+    } else {
+      let curY = yy;
+      if (ev.year !== undefined && ev.year !== null) {
+        stage.drawText(String(ev.year), nx, curY, {
+          size: yearSize, weight: 700, family: FONT.display, color: col,
+          align: "center", baseline: "top", alpha: ta, maxWidth: maxLabelW, role: "timeline_year",
+        });
+        curY += yearSize + 6;
+      }
+      if (ev.title) {
+        stage.drawText(ev.title, nx, curY, {
+          size: titleSize, weight: 700, family: FONT.sans, color: textColor,
+          align: "center", baseline: "top", alpha: ta, maxWidth: maxLabelW, role: "timeline_title",
+        });
+        curY += titleSize + 6;
+      }
+      if (ev.sub) {
+        stage.drawText(ev.sub, nx, curY, {
+          size: subSize, weight: 500, family: FONT.sans, color: mutedColor,
+          align: "center", baseline: "top", alpha: ta, maxWidth: maxLabelW, role: "timeline_sub",
+        });
+      }
+    }
+  });
+}
+
+export function drawCalloutCircle(ctx, cx, cy, rx, ry, progress, opts = {}) {
+  const {
+    color = PAL.accentA,
+    width = 6,
+    seed = 17,
+    wobble = 6,
+    passes = 1,
+    angle = -0.05,
+    alpha = 1,
+    glow = false,
+    mode = "circle",
+  } = opts;
+  const p = clamp(progress, 0, 1);
+  if (p <= 0.01 || alpha <= 0.02) return;
+  const steps = mode === "underline" ? 36 : 72;
+  const ep = eo(p);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (angle) ctx.rotate(angle);
+  ctx.globalAlpha *= alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (glow) {
+    ctx.shadowColor = withAlpha(color, 0.55);
+    ctx.shadowBlur = 14;
+  }
+
+  for (let pass = 0; pass < passes; pass++) {
+    const pSeed = seed + pass * 31;
+    const drawSteps = Math.max(1, Math.round(steps * ep));
+    ctx.beginPath();
+    if (mode === "underline") {
+      for (let i = 0; i <= drawSteps; i++) {
+        const u = i / steps;
+        const px = lerp(-rx, rx, u);
+        const py = pass * 6 + noise2D(u * 5.2, 1.4, pSeed) * wobble * 0.65 - Math.sin(u * Math.PI) * 3.0;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+    } else {
+      const startAng = -Math.PI * 0.62 + pass * 0.18;
+      const totalArc = TAU * 1.09;
+      for (let i = 0; i <= drawSteps; i++) {
+        const u = i / steps;
+        const a = startAng + u * totalArc;
+        const n = noise2D(Math.cos(a) * 1.7 + pass, Math.sin(a) * 1.7 + u, pSeed);
+        const rMod = 1 + (n * wobble) / Math.max(24, Math.min(rx, ry));
+        const px = Math.cos(a) * rx * rMod;
+        const py = Math.sin(a) * ry * rMod;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawCalloutArrow(ctx, x0, y0, x1, y1, progress, opts = {}) {
+  const {
+    color = PAL.goldBright,
+    width = 5,
+    bend = 0.22,
+    headSize = 18,
+    seed = 23,
+    wobble = 3.5,
+    dashed = false,
+    alpha = 1,
+    stage = null,
+    label = null,
+    labelBg = "rgba(12,14,18,0.88)",
+    labelColor = PAL.white,
+    labelSize = 20,
+  } = opts;
+  const p = clamp(progress, 0, 1);
+  if (p <= 0.01 || alpha <= 0.02) return;
+  const ep = eo(p);
+  const dist = Math.hypot(x1 - x0, y1 - y0) || 1;
+  const cpx = (x0 + x1) * 0.5 - ((y1 - y0) / dist) * dist * bend;
+  const cpy = (y0 + y1) * 0.5 + ((x1 - x0) / dist) * dist * bend;
+  const steps = 40;
+  const drawSteps = Math.max(1, Math.round(steps * ep));
+
+  const sample = (u) => {
+    const iu = 1 - u;
+    const bx = iu * iu * x0 + 2 * iu * u * cpx + u * u * x1;
+    const by = iu * iu * y0 + 2 * iu * u * cpy + u * u * y1;
+    const w = noise2D(u * 4.5, 2.1, seed) * wobble * Math.sin(u * Math.PI);
+    const tx = 2 * iu * (cpx - x0) + 2 * u * (x1 - cpx);
+    const ty = 2 * iu * (cpy - y0) + 2 * u * (y1 - cpy);
+    const tlen = Math.hypot(tx, ty) || 1;
+    return [bx - (ty / tlen) * w, by + (tx / tlen) * w, tx / tlen, ty / tlen];
+  };
+
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (dashed) ctx.setLineDash([12, 10]);
+  ctx.beginPath();
+  let hx = x0, hy = y0, dx = 1, dy = 0;
+  for (let i = 0; i <= drawSteps; i++) {
+    const [px, py, tx, ty] = sample(i / steps);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+    hx = px; hy = py; dx = tx; dy = ty;
+  }
+  ctx.stroke();
+
+  // Hand-drawn arrowhead reveals cleanly as tip arrives
+  const headP = smoothstep(0.68, 1.0, p);
+  if (headP > 0.05) {
+    ctx.setLineDash([]);
+    const ang = Math.atan2(dy, dx);
+    const hs = headSize * eo(headP);
+    const spread = 0.52;
+    ctx.beginPath();
+    ctx.moveTo(hx - Math.cos(ang - spread) * hs, hy - Math.sin(ang - spread) * hs);
+    ctx.lineTo(hx, hy);
+    ctx.lineTo(hx - Math.cos(ang + spread) * hs, hy - Math.sin(ang + spread) * hs);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (stage && label) {
+    const la = alpha * smoothstep(0.0, 0.25, p);
+    const c = stage.ctx;
+    c.save();
+    c.globalAlpha = la;
+    c.font = `700 ${labelSize}px ${FONT.sans}`;
+    const tw = c.measureText(label).width + 24;
+    const th = labelSize + 14;
+    const lx = x0 - tw * 0.5;
+    const ly = y0 - th - 12;
+    if (labelBg) {
+      c.fillStyle = labelBg;
+      c.beginPath();
+      c.roundRect(lx, ly, tw, th, 6);
+      c.fill();
+      c.fillStyle = color;
+      c.fillRect(lx, ly, 4, th);
+    }
+    c.restore();
+    stage.drawText(label, x0 + 2, ly + th * 0.5, {
+      size: labelSize, weight: 700, family: FONT.sans, color: labelColor,
+      align: "center", baseline: "middle", alpha: la, letterSpacing: 0, role: "callout",
+    });
+  }
+}
+
+export function drawLowerThird(stage, name, roleTitle, progress, opts = {}) {
+  const {
+    x = 96,
+    y = 786,
+    accent = PAL.accentA,
+    dark = true,
+    kicker = null,
+    nameSize = 36,
+    roleSize = 20,
+    maxWidth = 760,
+    alpha = 1,
+    outP = 0,
+  } = opts;
+  const pIn = eo(clamp(progress, 0, 1));
+  const pOut = eo(clamp(outP, 0, 1));
+  const vis = pIn * (1 - pOut);
+  if (vis <= 0.01 || alpha <= 0.02) return;
+
+  const ctx = stage.ctx;
+  const padL = 26, padR = 30;
+  const textMaxW = Math.max(180, maxWidth - padL - padR);
+  ctx.save();
+  ctx.font = `700 ${nameSize}px ${FONT.display}`;
+  const nw = Math.min(textMaxW, ctx.measureText(name || "").width);
+  ctx.font = `600 ${roleSize}px ${FONT.sans}`;
+  const rw = Math.min(textMaxW, ctx.measureText(roleTitle || "").width);
+  let kw = 0;
+  if (kicker) {
+    ctx.font = `700 13px ${FONT.mono}`;
+    if ("letterSpacing" in ctx) ctx.letterSpacing = _hasDevanagari(kicker) ? "0px" : "2px";
+    kw = Math.min(textMaxW, ctx.measureText(kicker).width);
+  }
+  ctx.restore();
+
+  const cardW = Math.min(maxWidth, Math.max(240, Math.max(nw, rw, kw) + padL + padR));
+  const hasKicker = Boolean(kicker);
+  const cardH = (hasKicker ? 22 : 0) + nameSize + (roleTitle ? roleSize + 10 : 0) + 28;
+  const barH = cardH * smoothstep(0.0, 0.42, vis);
+  const wipeW = cardW * smoothstep(0.18, 0.86, vis);
+  const slideX = lerp(-24, 0, pIn) + lerp(0, -32, pOut);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (wipeW > 2) {
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.42)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    ctx.fillStyle = dark ? "rgba(14,18,26,0.90)" : "rgba(250,246,238,0.95)";
+    ctx.beginPath();
+    ctx.roundRect(x + slideX, y, wipeW, cardH, 6);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + slideX, y, wipeW, cardH);
+    ctx.clip();
+    const ta = alpha * smoothstep(0.32, 0.92, vis);
+    let cy = y + 14;
+    if (hasKicker) {
+      stage.drawText(_hasDevanagari(kicker) ? kicker : kicker.toUpperCase(), x + slideX + padL, cy, {
+        size: 13, weight: 700, family: FONT.mono, color: accent,
+        letterSpacing: _hasDevanagari(kicker) ? 0 : 2, baseline: "top",
+        maxWidth: textMaxW, alpha: ta, role: "lower_third_kicker",
+      });
+      cy += 22;
+    }
+    stage.drawText(name, x + slideX + padL, cy, {
+      size: nameSize, weight: 700, family: FONT.display,
+      color: dark ? PAL.white : PAL.ink, baseline: "top",
+      maxWidth: textMaxW, letterSpacing: 0, alpha: ta, role: "lower_third_name",
+    });
+    cy += nameSize + 8;
+    if (roleTitle) {
+      stage.drawText(roleTitle, x + slideX + padL, cy, {
+        size: roleSize, weight: 500, family: FONT.sans,
+        color: dark ? "rgba(252,251,248,0.78)" : PAL.paperMuted, baseline: "top",
+        maxWidth: textMaxW, letterSpacing: 0, alpha: ta, role: "lower_third_role",
+      });
+    }
+    ctx.restore();
+  }
+
+  // Left accent anchor bar
+  ctx.fillStyle = accent;
+  ctx.fillRect(x + slideX, y + (cardH - barH) * 0.5, 6, barH);
+  ctx.restore();
+}
+
+export function drawCutoutParallax(ctx, stage, bgImg, cutoutImg, opts = {}) {
+  const W = stage.W, H = stage.H;
+  const {
+    t = 0,
+    start = 0,
+    end = 6,
+    preset = "zoom_in",
+    strength = 0.85,
+    bgDepth = 0.28,
+    textDepth = 0.58,
+    fgDepth = 1.12,
+    bgBlur = 6,
+    bgScrim = "rgba(10,14,20,0.44)",
+    bgPlate = "charcoal",
+    headline = null,
+    headlineColor = PAL.white,
+    headlineSize = 230,
+    headlineY = H * 0.36,
+    headlineAlpha = 0.92,
+    subHeadline = null,
+    subHeadlineColor = PAL.goldBright,
+    fgHeight = H * 0.88,
+    fgOffsetX = 0,
+    fgOffsetY = 0,
+    fgShadow = true,
+    fgFilter = "contrast(1.06) saturate(1.04)",
+    grade = "editorial_night",
+    gradeIntensity = 0.55,
+    kicker = null,
+    kickerColor = PAL.goldBright,
+  } = opts;
+
+  const baseCam = opts.cam || kenBurns(t, start, end, preset, { W, H, strength, breath: 0.35, clamp: true });
+
+  // Layer 1: Far Background (softly blurred & overscaled so parallax never exposes edges)
+  withCamera(ctx, baseCam, () => {
+    if (bgImg) {
+      const bgSrc = bgBlur > 0 ? getBlurredImage(bgImg, bgBlur) : bgImg;
+      drawCover(ctx, bgSrc, 0, 0, W, H, { zoom: 1.12, panX: 0.5, panY: 0.5 });
+      if (bgScrim) {
+        ctx.save();
+        ctx.fillStyle = bgScrim;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+    } else {
+      drawPlate(ctx, bgPlate, W, H);
+    }
+  }, { W, H, depth: bgDepth });
+
+  // Layer 2: Oversized Midground Headline / Year BEHIND the cutout subject
+  if (headline) {
+    withCamera(ctx, baseCam, () => {
+      if (subHeadline) {
+        stage.drawText(_hasDevanagari(subHeadline) ? subHeadline : subHeadline.toUpperCase(), W * 0.5, headlineY - headlineSize * 0.58, {
+          size: 28, weight: 700, family: FONT.mono, color: subHeadlineColor,
+          align: "center", baseline: "bottom", alpha: headlineAlpha,
+          letterSpacing: _hasDevanagari(subHeadline) ? 0 : 5, maxWidth: W - 220, role: "parallax_sub",
+        });
+      }
+      stage.drawText(String(headline), W * 0.5, headlineY, {
+        size: headlineSize, weight: 700, family: FONT.heavy, color: headlineColor,
+        align: "center", baseline: "middle", alpha: headlineAlpha,
+        maxWidth: W - 140, shadowBlur: 36, shadowColor: "rgba(0,0,0,0.48)",
+        letterSpacing: _hasDevanagari(headline) ? 0 : 4, role: "parallax_headline",
+      });
+    }, { W, H, depth: textDepth });
+  }
+
+  // Layer 3: Foreground Cutout Subject PNG (pops in front of headline!)
+  if (cutoutImg) {
+    const iw = cutoutImg.naturalWidth || cutoutImg.width || 1;
+    const ih = cutoutImg.naturalHeight || cutoutImg.height || 1;
+    const dh = fgHeight;
+    const dw = dh * (iw / ih);
+    const dx = W * 0.5 - dw * 0.5 + fgOffsetX;
+    const dy = H - dh + fgOffsetY;
+    withCamera(ctx, baseCam, () => {
+      ctx.save();
+      if (fgFilter && fgFilter !== "none") ctx.filter = fgFilter;
+      if (fgShadow) {
+        ctx.shadowColor = "rgba(0,0,0,0.62)";
+        ctx.shadowBlur = 44;
+        ctx.shadowOffsetY = 12;
+      }
+      ctx.drawImage(cutoutImg, dx, dy, dw, dh);
+      ctx.restore();
+    }, { W, H, depth: fgDepth });
+  }
+
+  if (grade) {
+    applyColorGrade(ctx, grade, t, { W, H, intensity: gradeIntensity });
+  }
+  if (kicker) {
+    drawArchivalTag(stage, kicker, 96, 78, 1, kickerColor);
+  }
 }

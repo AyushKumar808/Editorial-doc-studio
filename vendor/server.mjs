@@ -74,6 +74,11 @@ const MIME_TYPES = {
   ".md": "text/markdown; charset=utf-8",
 };
 
+const isInsideDir = (target, base) => {
+  const rel = path.relative(path.resolve(base), path.resolve(target));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+};
+
 export function startStaticServer({ rootDir = REPO_ROOT, extraMount = null, mounts = {}, port = 0, host = "127.0.0.1" } = {}) {
   const server = http.createServer((req, res) => {
     try {
@@ -87,7 +92,7 @@ export function startStaticServer({ rootDir = REPO_ROOT, extraMount = null, moun
           const rel = pathname.slice(prefix.length);
           const absDir = path.resolve(dir);
           targetPath = path.resolve(absDir, rel);
-          if (!targetPath.startsWith(absDir)) {
+          if (!isInsideDir(targetPath, absDir)) {
             res.writeHead(403);
             res.end("Forbidden");
             return;
@@ -99,7 +104,7 @@ export function startStaticServer({ rootDir = REPO_ROOT, extraMount = null, moun
       if (!matchedMount && extraMount && pathname.startsWith("/external/")) {
         const rel = pathname.slice("/external/".length);
         targetPath = path.resolve(extraMount, rel);
-        if (!targetPath.startsWith(path.resolve(extraMount))) {
+        if (!isInsideDir(targetPath, extraMount)) {
           res.writeHead(403);
           res.end("Forbidden");
           return;
@@ -107,7 +112,7 @@ export function startStaticServer({ rootDir = REPO_ROOT, extraMount = null, moun
       } else if (!matchedMount) {
         const rel = pathname.replace(/^\/+/, "");
         targetPath = path.resolve(rootDir, rel);
-        if (!targetPath.startsWith(path.resolve(rootDir))) {
+        if (!isInsideDir(targetPath, rootDir)) {
           res.writeHead(403);
           res.end("Forbidden");
           return;

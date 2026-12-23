@@ -13,11 +13,21 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from PIL import Image, ImageDraw
 
 UA = {"User-Agent": "EditorialDocStudio/1.0 (https://github.com/doorlessai/explainer-video; educational)"}
+
+UNSAFE_RE = re.compile(
+    r"(?:\bnc\b|\bnd\b|by-nc|by-nd|-nc\b|-nd\b|non-?commercial|no-?deriv|sampling\+?|fair\s*use|all\s*rights\s*reserved|\bcopyright(?:ed)?\b|\bunknown\b)",
+    re.I,
+)
+SAFE_RE = re.compile(
+    r"(?:public[\s-]*domain|\bpd(?:-[a-z0-9-]+)?\b|\bcc0\b|\bcc-zero\b|\bcc[\s-]+by(?:-sa)?\b|\bgodl-india\b)",
+    re.I,
+)
 
 BAD_TITLE_TOKENS = (
     "flag_of", "coat_of_arms", "emblem", "logo", "icon", "commons-logo", "wikidata",
@@ -34,19 +44,40 @@ def is_safe_license(short_name: str, usage_terms: str = "") -> tuple[bool, str]:
     low = raw.lower()
     if not short_name or low in ("unknown", "none"):
         return False, f"BLOCKED(unknown): {raw}"
-    # Hard blocks for commercial YouTube safety
-    for bad in ("noncommercial", "non-commercial", "by-nc", "-nc", "noderiv", "no-deriv", "-nd", "fair use", "all rights reserved", "copyrighted free use?"):
-        if bad in low:
-            return False, f"BLOCKED({bad}): {short_name}"
-    if any(ok in low for ok in ("public domain", "pd-", "cc0", "cc-zero", "cc by", "cc-by", "godl-india")):
+    m = UNSAFE_RE.search(raw)
+    if m:
+        return False, f"BLOCKED({m.group(0)}): {short_name}"
+    if SAFE_RE.search(raw):
         return True, short_name.strip()
     return False, f"BLOCKED(unverified): {short_name}"
 
 
+def _http_get(url: str, timeout: int = 20, retries: int = 3) -> bytes:
+    last_err = None
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
+                ra = e.headers.get("Retry-After") if e.headers else None
+                wait = float(ra) if (ra and ra.isdigit()) else (2 ** attempt) * 1.5
+                time.sleep(min(wait, 15.0))
+                continue
+            raise
+        except Exception as e:
+            last_err = e
+            if attempt < retries - 1:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    raise last_err
+
+
 def fetch_json(url: str) -> dict:
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return json.loads(r.read().decode("utf-8"))
+    return json.loads(_http_get(url, timeout=20).decode("utf-8"))
 
 
 def fetch_candidates_for_item(item: dict) -> list[dict]:
@@ -118,9 +149,7 @@ def fetch_candidates_for_item(item: dict) -> list[dict]:
 
 
 def download_image(url: str, dst: str):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=25) as r:
-        data = r.read()
+    data = _http_get(url, timeout=25)
     with open(dst, "wb") as f:
         f.write(data)
     return len(data)
@@ -167,6 +196,9 @@ def main():
                     preview_items.append((aid, existing_file, entry.get("license", "REUSED")))
                     print(f"[REUSE] {aid} -> {os.path.basename(existing_file)} (already downloaded, skipped fetch)", flush=True)
                     continue
+                print(f"[KEEP] {aid} -> {os.path.basename(existing_file)} exists without manifest metadata (skipped overwrite; pass --force to refresh)", flush=True)
+                manifest["skipped"].append({"id": aid, "query": item["query"], "reason": "exists_without_manifest"})
+                continue
         try:
             cands = fetch_candidates_for_item(item)
             if not cands:
@@ -177,11 +209,12 @@ def main():
             ext = ".png" if ".png" in pick["url"].lower().split("?")[0] else ".jpg"
             dst = os.path.join(args.out_dir, f"{aid}{ext}")
             sz = download_image(pick["url"], dst)
-            im = Image.open(dst)
+            with Image.open(dst) as im:
+                iw, ih = im.size
             entry = {
                 "id": aid,
                 "file": os.path.basename(dst),
-                "w": im.size[0], "h": im.size[1], "kb": round(sz / 1024, 1),
+                "w": iw, "h": ih, "kb": round(sz / 1024, 1),
                 "title": pick["title"],
                 "artist": pick["artist"],
                 "license": pick["license"],
@@ -190,7 +223,7 @@ def main():
             }
             manifest["assets"].append(entry)
             preview_items.append((aid, dst, pick["license"]))
-            print(f"[OK] {aid} ({im.size[0]}x{im.size[1]}, {pick['license']}) -> {entry['file']}", flush=True)
+            print(f"[OK] {aid} ({iw}x{ih}, {pick['license']}) -> {entry['file']}", flush=True)
             time.sleep(0.35)
         except Exception as e:
             print(f"[ERR] {aid}: {e}", flush=True)
@@ -206,7 +239,8 @@ def main():
         sheet = Image.new("RGB", (cols * tw, rows * th), (14, 16, 20))
         dr = ImageDraw.Draw(sheet)
         for i, (aid, dst, lic) in enumerate(preview_items):
-            im = Image.open(dst).convert("RGB")
+            with Image.open(dst) as raw_im:
+                im = raw_im.convert("RGB")
             im.thumbnail((tw, th), Image.Resampling.LANCZOS)
             gx, gy = (i % cols) * tw, (i // cols) * th
             sheet.paste(im, (gx + (tw - im.width) // 2, gy + (th - im.height) // 2))

@@ -101,8 +101,9 @@ export function resolveTargetUrl(input, baseUrl, repoRoot) {
   }
 
   const repoResolved = path.resolve(repoRoot);
-  if (abs.startsWith(repoResolved)) {
-    const rel = path.relative(repoResolved, abs).split(path.sep).join("/");
+  const relToRepo = path.relative(repoResolved, abs);
+  if (relToRepo === "" || (!relToRepo.startsWith("..") && !path.isAbsolute(relToRepo))) {
+    const rel = relToRepo.split(path.sep).join("/");
     return { urlPath: `/${rel}`, absHtml: abs, extraMount: null, extraQuery };
   }
 

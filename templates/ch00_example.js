@@ -17,8 +17,8 @@ export function drawCh0(st, t, IMG, dur = 12) {
   const ctx = st.ctx;
   const p = prog(t, 0, dur);
   drawPlate(ctx, "charcoal", W, H);
-  drawWorldMap(ctx, GEO_DATA, makeGeoProj(86, 26, lerp(11.5, 13.5, eo(p)), W * 0.5, H * 0.52), {
-    landFill: "#1E3240", landAlpha: 0.72, chinaFill: PAL.china, chinaAlpha: 0.72, indiaFill: PAL.india, indiaAlpha: 0.85,
+  drawWorldMap(ctx, GEO_DATA, makeGeoProj(20, 20, lerp(5.2, 5.8, eo(p)), W * 0.5, H * 0.56), {
+    landFill: "#1E3240", landAlpha: 0.78,
   });
   drawArchivalTag(st, "EDITORIAL DOC STUDIO · READY", 96, 86, eo(prog(t, 0.1, 0.6)), PAL.goldBright);
   drawMarkerStrip(st, "REPLACE WITH STORYBOARD SCENES", W * 0.5, 480, eo(prog(t, 0.3, 1.0)), {

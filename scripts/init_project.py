@@ -84,6 +84,12 @@ def main():
         "title": args.title,
         "duration": dur,
         "full_video_offset": args.offset,
+        "story_anchor": {
+            "central_question": "REPLACE: 1-line core question/thesis the whole video answers",
+            "hook_promise": "REPLACE: What the opening plants and which chapter pays it off",
+            "tone_palette": "REPLACE: Hero accent A/B colors + mood",
+            "recurring_motifs": "REPLACE: Recurring visual symbols/stamps/charts",
+        },
         "chapters": [
             {
                 "chapter": "ch00",
@@ -92,6 +98,7 @@ def main():
                 "end": dur,
                 "full_video_offset": args.offset,
                 "label": "CH 00 · OPENING HOOK" if args.mode == "hook" else "CH 00 · BODY SEGMENT",
+                "arc_role": "REPLACE: Role of this chapter in the full story arc",
                 "opening_plate": "charcoal",
                 "closing_plate": "charcoal",
                 "hero_style": "hook_montage" if args.mode == "hook" else "editorial_data_story",

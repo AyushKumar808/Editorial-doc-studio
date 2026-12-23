@@ -1,50 +1,48 @@
 # Editorial Documentary Visual DNA (Pilot v2 Standard)
 
-Exact visual recipe behind the approved **Vox × Johnny Harris × Dhruv Rathee × Nitish Rajput × ColdFusion** hybrid aesthetic.
+**Single Source of Truth** for aesthetic, pacing thresholds, framing, safe zone, and hard visual guardrails (Vox × Johnny Harris × Dhruv Rathee × Nitish Rajput × ColdFusion). Function signatures live in [engine-api.md](engine-api.md).
 
-## 1. Core Palette (Consistent Coding All Film)
-Keep **at most 2 hero accent colors** representing the two sides of any conflict/comparison, plus timeless archival neutrals:
-- **Nation/Side A (e.g., China):** Vermilion `#C8322D` / Dark `#8F1F1B` / Glow `#E85A4F`
-- **Nation/Side B (e.g., India):** Deep Saffron `#D97706` / Dark `#9A4F04` + Peacock Teal `#0E7C7B` (institutions/democracy/services)
-- **Proof Highlight:** Marker Gold `#FFDA36` / `#F2B705` (reserved strictly for active emphasis!)
-- **Tactile Worlds (rotate every act — NEVER one flat dark UI!):**
-  - `paper` (`#F2ECE0` archival cotton rag + subtle center fold + fibers)
-  - `ledger` (`#F6F3EC` clean daylight drafting grid for charts & GDP comparisons)
-  - `slate` (`#112432` maritime slate for animated maps & geopolitics)
-  - `charcoal` (`#181B21` halftone newsroom for somber history & dramatic reveals)
-  - `blueprint` (`#10283D` architectural blue grid for systems/frameworks)
-  - `steel` (`#151921` industrial brushed sweep for factories/tech/skyline)
+## 1. Palette (Max 2 Hero Accents All Film — Pick To Fit Topic!)
+- **Default Hero Accent A (`PAL.accentA`):** Vermilion `#C8322D` / Dark `#8F1F1B` / Glow `#E85A4F`
+- **Default Hero Accent B (`PAL.accentB`):** Deep Saffron `#D97706` / Dark `#9A4F04` (+ Teal `#0E7C7B` `PAL.accentTeal` for institutions/neutral data)
+- **Proof Highlight:** Marker Gold `#FFDA36` / `#F2B705` (active emphasis only)
+- **Tactile Plates (rotate per act — never one flat dark UI):** `paper` (`#F2ECE0`), `ledger` (`#F6F3EC`), `slate` (`#112432`), `charcoal` (`#181B21`), `blueprint` (`#10283D`), `steel` (`#151921`, *note: currently rendered via charcoal fallback in `drawPlate`*).
 
-## 2. Typography (Installed Windows Editorial Pairing)
-- **Monumental Display / Numbers / Stamps:** `"Bahnschrift"` (`700–800`) and `"Impact"` (rubber stamps only)
-- **Documentary Editorial Serif / Pull Quotes:** `"Georgia"` (regular & *italic*)
-- **Clean Sans / Subtitles (Hindi-safe):** `"Segoe UI", "Nirmala UI", "Arial", sans-serif`
-- **Dates / Kickers / URLs / Sources:** `"Consolas"` (tabular numerals, tracked uppercase)
+## 2. Typography (Bundled OFL Variable Fonts — `vendor/fonts/`)
+- Display / Numbers / Stamps: `"Oswald"` (`200–700`, Hindi fallback `"Noto Sans Devanagari"`)
+- Editorial Serif / Quotes: `"Georgia"` (regular & *italic*, Devanagari fallback)
+- Sans / Subtitles (Hindi-safe): `"Inter", "Noto Sans Devanagari"` (zero extra `letterSpacing` on Devanagari!)
+- Dates / Kickers / URLs / Sources: `"JetBrains Mono"` (tabular, tracked uppercase)
 
-## 3. Aspect-Safe Real Media Framing
-- **Portrait archival photos (`ratio < 1.1`):** NEVER stretch or crop full-bleed `16:9`. Place inside `drawPhotoPrint(...)` (tilted cream archival border + deep drop shadow + masking tape) over a softly blurred desaturated copy of the photo or textured plate.
-- **Landscape photos (`ratio >= 1.25`):** Full-bleed `drawCover(...)` with gentle Ken Burns push-in (`1.04 → 1.18`), aspect-safe pan, and subtle editorial grade (`grayscale(1) contrast(1.24) sepia(0.14)` for history; `contrast(1.15) saturate(1.12)` for modern).
-- **Live Screenshots (`1920×1200`):** Framed inside crisp browser chrome via `drawScreenshotSpotlight(...)`, darkened surrounding desk, subtle tilt (`±0.012 rad`), gentle push-in (`1.0 → 1.07`), and **pixel-measured** `multiply`-blend golden highlighter sweeps (`±red` border on key numbers!).
+## 3. Aspect-Safe Media Framing
+- **Portrait photos (`ratio < 1.1`):** Never stretch full-bleed `16:9` — frame in `drawPhotoPrint(...)` over a softly blurred desaturated backdrop.
+- **Landscape photos (`ratio >= 1.25`):** Full-bleed `drawCover(...)` + gentle Ken Burns (`1.04 → 1.18`); history `grayscale(1) contrast(1.24) sepia(0.14)` / modern `contrast(1.15) saturate(1.12)` (or `gradeFilter(mood)`).
+- **Live screenshots (`1920×1200`):** `drawScreenshotSpotlight(...)` (warm `#F6F2E8` paper wash, subtle tilt `±0.012 rad`, zoom `1.0 → 1.07`, **borderless soft yellow** `multiply` highlighter sweeps — Nitish Rajput / Vox editorial look, never harsh red borders; optional `dimOthers: 0.24` for spotlight focus).
 
-## 4. Cut Language & Pacing (2-Mode Golden Middle Ground — "Cut on the IDEA, Not the Stopwatch!")
-Never push trailer-speed cuts across heavy analytical body chapters! Match pace to viewer reading speed:
+## 4. Pacing & Restraint Targets (SSOT — Enforced by `check_pacing.py`)
 
-| Metric | **`hook` Mode (`0:00–1:00` Trailer)** | **`body` Mode (`1:00+` Story & Data)** |
+| Metric | `hook` (`0:00–1:00` true trailer) | `body` (story, data, standalone middle clips) |
 | :--- | :---: | :---: |
-| **Scene cut (full screen switch)** | **`2.2–4.5s`** avg (`max 7.5s`, `min 1.5s`) | **`4.8–8.0s`** avg (`max 11.5s`, **`min 2.8s`**) |
-| **In-frame micro-beats** (bar grow, highlight, reveal) | every `1.5–2.5s` | every **`2.5–3.5s`** *(screen stays stable!)* |
-| **Proof screenshot hold** (`Wikipedia`/`IMF`/`WB`) | `≥ 2.5s` tease | **`≥ 5.0–8.5s`** *(3s+ quiet read time!)* |
-| **SFX hits / min** | `14–26 / min` | **`7–15 / min`** *(NO whoosh on every bullet!)* |
-| **Optical flashes / min** (`flash: true`) | `≤ 18 / min` | **`≤ 4.5 / min`** *(major shifts/twists only!)* |
-| **Camera shakes / min** (`shake: true`) | `≤ 10 / min` | **`≤ 3.5 / min`** *(heavy climax stamps only!)* |
-| **Real media density** | `≥ 10 / min` | `≥ 6 / min` |
+| Avg cut (full screen switch) | `2.2–4.5s` (`min 1.5s`, `max 7.5s`) | `4.8–8.0s` (`min 2.8s`, `max 11.5s`) |
+| Internal micro-beats | `1.5–2.5s` | `2.5–3.5s` (keep frame stable!) |
+| Proof screenshot hold | `≥ 2.5s` | `≥ 5.0–8.5s` (3s+ read time) |
+| SFX hits / min | `14–26/m` | `7–15/m` |
+| Optical flashes (`flash: true`) | `≤ 18/m` | `≤ 4.5/m` |
+| Camera shakes (`shake: true`) | `≤ 10/m` | `≤ 3.5/m` |
+| Real media density | `≥ 10/m` | `≥ 6/m` |
 
-- **1 Spoken Thought = 1 Main Frame:** Keep the scene alive using **internal micro-beats** instead of cutting twice inside a single spoken sentence.
-- **Restraint = Impact:** Quiet reading holds make a rare crisp `impact` slam feel 10× heavier. Normal transitions use clean cuts or gentle dissolves (`flash: false`, NO whoosh spam!).
-- **Transitions:** Rotate intentionally — diagonal **torn-paper wipe** (before→after reveals), **warm optical flash** (major chapter/twist shifts only), **shutter snap** (key archival portraits), **smooth map zoom** (geographic shifts), **dip-to-charcoal** (chapter breaks).
-- **Film Polish:** Always finish with `drawCinemaOverlay(ctx, t, dark, leakStrength)` (radial vignette, 16fps subtle film dust/scratch, optional amber light leak on major cuts).
+- **1 Spoken Thought = 1 Main Frame:** Keep frames alive via micro-beats (bar grows, highlights, reveals); default `flash: false`; no 3+ identical consecutive `layout`s.
+- **Rotate transitions:** diagonal torn-paper wipe (`before → after`), warm optical flash (major shifts only), shutter snap (portraits), smooth map zoom, dip-to-charcoal (chapter breaks).
+- Finish every shot with `drawCinemaOverlay(ctx, t, dark, leakStrength)` (or `applyColorGrade` with grain/vignette).
 
 ## 5. Subtitles & Safe Area
-- Reserve `y: 930..1080` strictly for `drawDocSubtitle(...)` (balanced 1–2 line dark-frosted rounded pill, `28px`, `Segoe UI` `600`, clean Romanized Hinglish or English).
-- Keep key titles, stamps, map pins, and source tags strictly inside `x: 96..1824, y: 72..905`.
-- Support `?nocap=1` so a clean master without burned-in captions can always be rendered in one command.
+- Reserve `y: 930..1080` strictly for `drawDocSubtitle(...)` (`28px`, 1–2 line dark-frosted pill; `?nocap=1` disables).
+- Keep titles, stamps, map pins, and source tags inside `x: 96..1824, y: 72..905`.
+
+## 6. Hard Technical Guardrails
+- **Rubber stamp contrast:** `drawRubberStamp(..., { backing: true })` uses a light cream plaque — **never** pass `PAL.goldBright`; use `PAL.china`, `PAL.ink`, or `PAL.emerald`.
+- **Cached blur only:** Never use per-frame `ctx.filter = "blur(...)"` (collapses CPU Chromium FPS) — use `getBlurredImage()` / `drawRackFocus()`.
+- **Heavy shake zoom margin:** On full-bleed shots with `hitTimes` shake (`±14px`), keep `zoom ≥ 1.04`.
+- **Highlighter coords:** Never guess — run `measure_highlights.py` and verify on `qa_sheet_*.jpg`.
+- **Official geography:** Always draw `DataMeet India` composite silhouette (`asia_geo.js`) ON TOP of neighbors.
+- **Per-project quirks:** Put crop/zoom/mislabel notes (wipers, railings, mislabeled buildings) in `projects/<slug>/NOTES.md` (or manifest `note`), never here.

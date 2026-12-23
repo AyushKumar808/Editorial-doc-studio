@@ -10,19 +10,14 @@
 <script type="module">
   import { ExplainerStage } from "/skill/vendor/stage.js";
   import {
-    PAL, FONT, loadImages, impactShake, drawCutFX, drawDocSubtitle,
+    PAL, FONT, loadEditorialFonts, loadImages, impactShake, drawCutFX, drawDocSubtitle,
   } from "/skill/scripts/doc_engine.js";
   import { CAPTIONS } from "./captions.js";
   import { DURATION, CUT_TIMES, HIT_TIMES, CHAPTERS } from "./timeline_master.js";
-  import { drawCh0 } from "./chapters/ch00_intro.js";
+  import { CHAPTERS_REGISTRY } from "./chapters_registry.js";
+  import { ASSET_FILES } from "./assets_registry.js";
 
   const W = 1920, H = 1080;
-
-  // Topic-specific images & live proof screenshots ONLY (saved in ./assets/)
-  const ASSET_FILES = {
-    // example_photo: "./assets/example_photo.jpg",
-    // ss_proof: "./assets/ss_proof.png",
-  };
 
   function chapterBug(st, t) {
     if (t < 3.0 || t > DURATION - 4.0) return;
@@ -48,7 +43,10 @@
   }
 
   const noCap = new URLSearchParams(location.search).get("nocap") === "1";
-  const IMG = Object.keys(ASSET_FILES).length ? await loadImages(ASSET_FILES) : {};
+  const [, IMG] = await Promise.all([
+    loadEditorialFonts(),
+    Object.keys(ASSET_FILES).length ? loadImages(ASSET_FILES) : Promise.resolve({}),
+  ]);
 
   const stage = new ExplainerStage({
     id: "__SLUG__",
@@ -65,7 +63,17 @@
     ctx.save();
     ctx.translate(sx, sy);
 
-    drawCh0(st, t, IMG, DURATION);
+    // Dispatch active chapter (global t; final frame t === DURATION hits last chapter cleanly!)
+    let activeCh = null;
+    for (let i = 0; i < CHAPTERS_REGISTRY.length; i++) {
+      const c = CHAPTERS_REGISTRY[i];
+      const isLast = i === CHAPTERS_REGISTRY.length - 1;
+      if (t >= c.start && (isLast ? t <= c.end : t < c.end)) { activeCh = c; break; }
+    }
+    if (!activeCh && CHAPTERS_REGISTRY.length) activeCh = CHAPTERS_REGISTRY[CHAPTERS_REGISTRY.length - 1];
+    if (activeCh) activeCh.draw(st, t, IMG, DURATION, activeCh.start, activeCh.end);
+    // Optional cross-boundary transition hook (define window.CUSTOM_OVERLAY(st, t, IMG, DURATION) if needed)
+    if (typeof window.CUSTOM_OVERLAY === "function") window.CUSTOM_OVERLAY(st, t, IMG, DURATION);
 
     ctx.restore();
     drawCutFX(ctx, t, CUT_TIMES, W, H);

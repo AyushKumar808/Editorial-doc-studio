@@ -30,14 +30,17 @@ def main():
     sz = int(probe["format"]["size"]) / 1024 / 1024
     print(f"MP4: {args.mp4} | {sz:.2f} MB | dur={dur:.2f}s | streams={probe['streams']}")
 
-    # Full-duration integrated loudness & true-peak check
+    # Full-duration integrated loudness & true-peak check (summary only — no per-frame spam!)
     eb = subprocess.run(
-        ["ffmpeg", "-i", args.mp4, "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"],
+        ["ffmpeg", "-hide_banner", "-i", args.mp4, "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
         capture_output=True, text=True,
     )
-    for line in eb.stderr.splitlines():
-        if ("I:" in line and "LUFS" in line) or ("Peak:" in line and "dBFS" in line):
-            print("LOUDNESS:", line.strip())
+    sum_idx = eb.stderr.rfind("Summary:")
+    eb_lines = eb.stderr[sum_idx:].splitlines() if sum_idx >= 0 else eb.stderr.splitlines()
+    for line in eb_lines:
+        s = line.strip()
+        if (s.startswith("I:") and "LUFS" in s) or (s.startswith("Peak:") and "dBFS" in s):
+            print("LOUDNESS:", s)
 
     # Decode evenly spaced real spot frames
     n = max(4, args.samples)

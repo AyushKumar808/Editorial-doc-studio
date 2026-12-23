@@ -39,6 +39,11 @@ def main():
     assets = json.load(open(args.assets, "r", encoding="utf-8")) if os.path.exists(args.assets) else {"assets": []}
     audio = json.load(open(args.audio, "r", encoding="utf-8")) if os.path.exists(args.audio) else {}
     code_blob = collect_code_blob(args.scan_dir) if args.scan_dir and os.path.isdir(args.scan_dir) else None
+    if code_blob is not None:
+        # Strip JS/HTML comments so commented-out IDs do not count as used (preserve http(s):// URLs).
+        code_blob = re.sub(r"/\*[\s\S]*?\*/", " ", code_blob)
+        code_blob = re.sub(r"<!--[\s\S]*?-->", " ", code_blob)
+        code_blob = re.sub(r"(?<!:)//[^\n]*", " ", code_blob)
 
     warnings = []
     md = ["# Licensing & Attribution Audit\n"]
@@ -60,8 +65,11 @@ def main():
         md.append("\n## Sound Effects\n")
         yt.append("Sound Effects:")
         for s in audio["sfx"]:
-            md.append(f"- **{s.get('pack')}** — {s.get('license')} · {s.get('source_url', '')}")
-            yt.append(f"- {s.get('pack')} ({s.get('license')})")
+            s_lic = s.get("license", "unknown")
+            if UNSAFE_RE.search(s_lic):
+                warnings.append(f"SFX WARNING: '{s.get('pack')}' has unsafe license '{s_lic}' — DO NOT monetize without replacement!")
+            md.append(f"- **{s.get('pack')}** — {s_lic} · {s.get('source_url', '')}")
+            yt.append(f"- {s.get('pack')} ({s_lic})")
         yt.append("")
 
     # Maps & Data
@@ -80,8 +88,9 @@ def main():
     for a in assets.get("assets", []):
         aid = a.get("id", "")
         if code_blob is not None:
-            # Check if asset ID or filename appears in chapters/index.html
-            used = bool(re.search(rf"\b{re.escape(aid)}\b", code_blob)) or (a.get("file", "") in code_blob)
+            # Check if asset ID or non-empty filename appears in active (uncommented) code
+            a_file = (a.get("file") or "").strip()
+            used = (bool(aid) and bool(re.search(rf"\b{re.escape(aid)}\b", code_blob))) or (bool(a_file) and a_file in code_blob)
             if not used:
                 unused_ids.append(aid)
                 if args.used_only:
@@ -89,8 +98,9 @@ def main():
         lic = a.get("license", "unknown")
         if UNSAFE_RE.search(lic):
             warnings.append(f"IMAGE WARNING: '{aid}' has unsafe license '{lic}'!")
-        md.append(f"- `{aid}` — {a.get('title')} | {a.get('artist')} | **{lic}** | {a.get('source_page')}")
-        yt.append(f"- {a.get('title').replace('File:', '')} — {a.get('artist')} ({lic})")
+        title_clean = (a.get("title") or aid).replace("File:", "")
+        md.append(f"- `{aid}` — {title_clean} | {a.get('artist')} | **{lic}** | {a.get('source_page')}")
+        yt.append(f"- {title_clean} — {a.get('artist')} ({lic})")
 
     if unused_ids:
         md.append(f"\n> **Unused Manifest Assets (not referenced in scanned code):** `{', '.join(unused_ids)}`\n")
