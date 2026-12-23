@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATES = os.path.join(SKILL_ROOT, "templates")
@@ -121,7 +122,7 @@ def main():
     }, indent=2) + "\n")
 
     build_tl = os.path.join(SKILL_ROOT, "scripts", "build_timeline.py")
-    subprocess.run(["python", build_tl, "--project", proj], check=True)
+    subprocess.run([sys.executable, build_tl, "--project", proj], check=True)
     print(f"SCAFFOLD READY: {proj} (dur={dur:.2f}s) — uses local DB (`db:bgm_*`, `db:sfx`), timeline_master.js & vendored `/skill/vendor/`!")
 
 

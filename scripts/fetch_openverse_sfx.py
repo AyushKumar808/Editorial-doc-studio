@@ -30,6 +30,9 @@ import urllib.parse
 import urllib.request
 
 SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
 LIB_DB = os.path.join(SKILL_ROOT, "scripts", "library_db.py")
 REAL_SFX_INDEX = os.path.join(SKILL_ROOT, "vendor", "real-sfx", "scripts", "build_index.py")
 UA = {"User-Agent": "EditorialDocStudio/1.0 (https://github.com/doorlessai/explainer-video; commercial-safe)"}
@@ -335,7 +338,8 @@ def main():
 
     if not args.preview_only and ok > 0 and not args.no_reindex and os.path.exists(REAL_SFX_INDEX):
         print("Refreshing real-sfx audio index...")
-        subprocess.run([sys.executable, REAL_SFX_INDEX], check=True)
+        from timeline_to_cues import sync_real_sfx_config
+        sync_real_sfx_config(force_index=True)
 
     print(f"DONE: {ok}/{len(items)} succeeded")
     if ok < len(items):

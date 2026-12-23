@@ -1,0 +1,10 @@
+# Core runtime dependencies for editorial-doc-studio Python scripts
+# System binaries also required: python3 (>=3.9), node, ffmpeg, ffprobe, Chrome/Chromium
+numpy>=1.24
+Pillow>=10.0
+openai-whisper>=20231117
+torch>=2.0
+
+# Optional (only for advanced vendor/real-sfx listen/analysis helpers; NOT needed by default pipeline):
+# scipy
+# onnxruntime

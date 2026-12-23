@@ -478,3 +478,24 @@
 - **Verified & DO NOT:**
   - Verified: `py_compile` clean + Case A (JSON `$245 → $250`, JS `"$250"`, `drawCounter(250)`, dup `FACTS.ch01_a`, `FACTS.nonexistent_stat` → `EXIT 1`, saare exact flags + `closest: 245, 222` printed) + Case B (clean `FACTS` + `// ok-math: 245-222` `"$23 GAP"` → `facts_registry.js` emitted, `brief_ch01.md` Locked Facts injected, `EXIT 0`).
   - **DO NOT** widen `allowed_nums` with unrelated chapters' raw numbers from `facts_master.json` (only add IDs to `known_fact_ids` for callbacks!), and **DO NOT** bypass `[FACT_JSON_MISMATCH]` by overwriting `raw_quote`.
+
+
+---
+
+## 29. Cloud-Portable Dependency Manifests, `sys.executable`, Preflight `doctor.py` & Machine-Path Cleanup
+- **Problem kya aa rhi thi:**
+  1. Skill folder ke andar `package.json` / `requirements.txt` / preflight checker missing tha — `vendor/browser.mjs` parent repo ke `node_modules/` se `playwright-core` utha raha tha, to folder akele fresh cloud VM pe `ERR_MODULE_NOT_FOUND` deta.
+  2. `scripts/init_project.py` line 124 hardcoded `"python"` call karta tha (Linux cloud images mein aksar sirf `python3` hota hai → `FileNotFoundError`).
+  3. `vendor/real-sfx/config.json` aur `library_index.json` git mein hardcoded `c:/Users/pande/...` Windows paths ke saath committed the, aur fresh clone pe `fetch_openverse_sfx.py` bina existing `config.json` ke `build_index.py` run karke fail ho sakta tha.
+- **Kya kiya:**
+  - **`package.json` (NEW)** & **`requirements.txt` (NEW):** Minimal manifests declaring `playwright-core` (`^1.50.0`) and `numpy`, `Pillow`, `openai-whisper`, `torch` (zero `node_modules/` or `venv/` bundled!).
+  - **`scripts/init_project.py`:** Added `import sys` and switched `"python"` → `sys.executable`.
+  - **`scripts/fetch_openverse_sfx.py`:** Switched raw `build_index.py` call → `timeline_to_cues.sync_real_sfx_config(force_index=True)` so fresh clones auto-create `config.json` before indexing.
+  - **`.gitignore` + `git rm --cached`:** Added `/node_modules/` (leading slash preserves `vendor/real-sfx/vendor/node_modules/uisfx/`!), `/venv/`, `/.venv/`, `vendor/real-sfx/config.json`, `vendor/real-sfx/library_index.json` (local files preserved on disk).
+  - **`scripts/doctor.py` (NEW):** Stdlib-only preflight checker (`--fix`, `--check-network`) verifying Python deps, `node`/`ffmpeg`/`ffprobe` features, `playwright-core`, Chrome/Chromium, bundled BGM/SFX/`uisfx`/fonts, `config.json` path sync (via `os.path.normcase`), RAM/disk advisories.
+  - **`SKILL.md` / `references/*` / `doc_engine.js` / `templates/*`:** Untouched (`0` extra runtime context tokens, `0` creativity/quality change).
+- **Kyun kiya:**
+  - Folder ko `~55 MB` lean aur truly cloud-portable banaya bina OS-specific `node_modules`/`venv` bloat ya runtime LLM context badhaye.
+- **Verified & DO NOT:**
+  - Verified: `py_compile` clean (`init_project.py`, `fetch_openverse_sfx.py`, `doctor.py`), `doctor.py` → `0 fail | 0 warn`, `git check-ignore` confirmed `uisfx` NOT ignored while `/node_modules/` and `vendor/real-sfx/config.json` ARE ignored.
+  - **DO NOT** replace `/node_modules/` with bare `node_modules/` in `.gitignore` (would drop tracked `vendor/real-sfx/vendor/node_modules/uisfx/` MP3s!), **DO NOT** commit `vendor/real-sfx/config.json` or `library_index.json` with machine paths, and **DO NOT** revert `sys.executable` back to `"python"`.

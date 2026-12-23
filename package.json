@@ -1,0 +1,10 @@
+{
+  "name": "editorial-doc-studio",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Portable dependency manifest for editorial-doc-studio headless rendering and screenshot capture.",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}
