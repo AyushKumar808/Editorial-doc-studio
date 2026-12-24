@@ -14,7 +14,7 @@ Main Director generates a compact self-contained `~700–900`-token brief per wo
 ```powershell
 python "skills/editorial-doc-studio/scripts/pack_worker_brief.py" --project "projects/<slug>" --chapter ch01
 ```
-Give each worker **ONLY** `work/chXX/brief_chXX.md` (contains its slice, spine entry + explicit `mode`/`full_video_offset`, prev chapter's closing layout/SFX, already-used media IDs, pacing limits, SFX/widget cheat-line, and guardrails — point to `references/engine-api.md` *only* if it needs full function opts).
+Give each worker the required [direction checklist](direction.md) alongside `work/chXX/brief_chXX.md` (contains its slice, spine entry + explicit `mode`/`full_video_offset`, prev chapter's closing layout/SFX, already-used media IDs, pacing limits, SFX/widget cheat-line, and guardrails — point to `references/engine-api.md` *only* if it needs full function opts).
 
 **Strict Isolation:**
 - Worker owns **only** `projects/<slug>/work/chXX/` (+ its `chapters/chXX.js`).
@@ -27,7 +27,7 @@ Give each worker **ONLY** `work/chXX/brief_chXX.md` (contains its slice, spine e
 - `manifest_chXX.json` + `assets_preview_chXX.jpg`
 - `timeline_chXX.json` (`shots`, `flash`, `shake`, `sfx`, `bridge_sfx`, optional `ambient`)
 - `chapters/chXX.js` (100% custom editorial scenes matching spine `opening_plate` / `closing_plate`)
-- Must exit `0` from 1-command check: `validate_chapter.py --project projects/<slug> --chapter chXX`.
+- Must exit `0` from both the pre-drawing director_check.py and post-drawing `validate_chapter.py --project projects/<slug> --chapter chXX --strict-facts`.
 
 ## Layer 3 · Merge & QA (Main Director)
 - Visually inspect each `assets_preview_chXX.jpg`; resolve `NEEDS_CHECK` facts (ask user only on genuine conflicts).

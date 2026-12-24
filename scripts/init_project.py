@@ -122,7 +122,8 @@ def main():
     }, indent=2) + "\n")
 
     build_tl = os.path.join(SKILL_ROOT, "scripts", "build_timeline.py")
-    subprocess.run([sys.executable, build_tl, "--project", proj], check=True)
+    if not os.path.exists(os.path.join(proj, "timeline_master.json")):
+        subprocess.run([sys.executable, build_tl, "--project", proj, "--scaffold"], check=True)
     print(f"SCAFFOLD READY: {proj} (dur={dur:.2f}s) — uses local DB (`db:bgm_*`, `db:sfx`), timeline_master.js & vendored `/skill/vendor/`!")
 
 

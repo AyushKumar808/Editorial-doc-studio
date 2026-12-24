@@ -26,14 +26,14 @@
 | Avg cut (full screen switch) | `2.2–4.5s` (`min 1.5s`, `max 7.5s`) | `4.8–8.0s` (`min 2.8s`, `max 11.5s`) |
 | Internal micro-beats | `1.5–2.5s` | `2.5–3.5s` (keep frame stable!) |
 | Proof screenshot hold | `≥ 2.5s` | `≥ 5.0–8.5s` (3s+ read time) |
-| SFX hits / min | `14–26/m` | `7–15/m` |
+| SFX accents / active minute | 20–30 | 16–24 |
 | Optical flashes (`flash: true`) | `≤ 18/m` | `≤ 4.5/m` |
 | Camera shakes (`shake: true`) | `≤ 10/m` | `≤ 3.5/m` |
 | Real media density | `≥ 10/m` | `≥ 6/m` |
 
 - **1 Spoken Thought = 1 Main Frame:** Keep frames alive via micro-beats (bar grows, highlights, reveals); default `flash: false`; no 3+ identical consecutive `layout`s.
-- **Rotate transitions:** diagonal torn-paper wipe (`before → after`), warm optical flash (major shifts only), shutter snap (portraits), smooth map zoom, dip-to-charcoal (chapter breaks).
-- Finish every shot with `drawCinemaOverlay(ctx, t, dark, leakStrength)` (or `applyColorGrade` with grain/vignette).
+- **Choose transitions for the narrative change. Use a clean cut when no transition is needed. Options include** diagonal torn-paper wipe (`before → after`), warm optical flash (major shifts only), shutter snap (portraits), smooth map zoom, dip-to-charcoal (chapter breaks).
+- Where a shot benefits from texture, finish it with `drawCinemaOverlay(ctx, t, dark, leakStrength)` (or `applyColorGrade` with grain/vignette).
 
 ## 5. Subtitles & Safe Area
 - Reserve `y: 930..1080` strictly for `drawDocSubtitle(...)` (`28px`, 1–2 line dark-frosted pill; `?nocap=1` disables).

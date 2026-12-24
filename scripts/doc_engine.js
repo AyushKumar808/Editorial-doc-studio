@@ -471,20 +471,48 @@ export const prog = (t, s, e) => clamp((t - s) / Math.max(0.01, e - s), 0, 1);
 export const eo = (x) => Easing.easeOutCubic(clamp(x, 0, 1));
 export const eio = (x) => Easing.easeInOutCubic(clamp(x, 0, 1));
 
-export function loadImages(map) {
+// Keep only the current frame per insert. Capture awaits decode before seekTo().
+async function prepareFootage(key, src, out) {
+  const response = await fetch(src);
+  if (!response.ok) throw new Error("Missing frame manifest: " + src);
+  const {start, end, count, fps, directory} = await response.json();
+  let current = -1, request = 0;
+  const load = async i => {
+    if (current === i) return;
+    const serial = ++request;
+    const frame = new Image();
+    frame.src = new URL(directory + "/" + String(i).padStart(5, "0") + ".jpg", response.url).href;
+    await frame.decode();
+    if (serial === request) {
+      frame.dataset.mediaId = key;
+      out[key] = frame;
+      current = i;
+    }
+  };
+  await load(0);
+  return t => t >= start && t < end ? load(Math.min(count-1, Math.floor((t-start)*fps + 1e-6))) : null;
+}
+
+export async function loadImages(map) {
   const fontsP = loadEditorialFonts();
+  const entries = Object.entries(map || {});
   const imgsP = Promise.all(
-    Object.entries(map || {}).map(
+    entries.filter(([, src]) => !src.endsWith(".frames.json")).map(
       ([k, src]) =>
         new Promise((res, rej) => {
           const im = new Image();
+          im.dataset.mediaId = k;
           im.onload = () => res([k, im]);
           im.onerror = () => rej(new Error(`Failed to load image: ${src}`));
           im.src = src;
         })
     )
   ).then(Object.fromEntries);
-  return Promise.all([fontsP, imgsP]).then(([, imgs]) => imgs);
+  const [, images] = await Promise.all([fontsP, imgsP]);
+  const clips = await Promise.all(entries.filter(([, s]) => s.endsWith(".frames.json"))
+    .map(([id, s]) => prepareFootage(id, s, images)));
+  if (clips.length) window.prepareMedia = t => Promise.all(clips.map(clip => clip(t)));
+  return images;
 }
 
 // Offscreen cached textured plates (built once per worker = fast render)

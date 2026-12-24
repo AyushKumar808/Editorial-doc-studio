@@ -24,6 +24,9 @@ Writes inside `<project>/`:
 """
 
 import argparse
+from pathlib import Path
+from director_check import plan
+from check_pacing import check_chapter
 import glob
 import json
 import os
@@ -211,6 +214,7 @@ def write_facts_registry(proj: str, facts_rows: list[dict]) -> int:
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--project", required=True)
+    p.add_argument("--scaffold", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args()
 
     proj = os.path.abspath(args.project)
@@ -233,6 +237,13 @@ def main():
         raw_chapters.append((float(d["start"]), d))
     raw_chapters.sort(key=lambda x: x[0])
 
+    checks, moments, _, _ = plan(Path(proj), [c for _, c in raw_chapters])
+    if not args.scaffold:
+        for _, c in raw_chapters:
+            checks.extend(check_chapter(c["chapter"], c["start"], c["end"], c["shots"],
+                                        c.get("bridge_sfx") or [], c.get("mode") or "body"))
+        if checks:
+            raise SystemExit("\n".join(checks))
     prev_end = None
     for _, ch in raw_chapters:
         cid = ch["chapter"]
@@ -316,6 +327,7 @@ def main():
         "cut_times": cut_list,
         "hit_times": hit_list,
         "sfx_count": len(sfx_hits),
+        "scaffold": args.scaffold,
         "boundary_warnings": boundary_warnings,
     }
     with open(os.path.join(proj, "timeline_master.json"), "w", encoding="utf-8") as f:
@@ -341,6 +353,7 @@ def main():
         "bgm_tracks": bgm_tracks,
         "sfx_dir": "db:sfx",
         "sfx_hits": sfx_hits,
+        "picture_moments": moments,
     }
     if ambient_beds:
         audio_plan["ambient_beds"] = ambient_beds
@@ -406,6 +419,9 @@ def main():
         for mf in man_files:
             md = json.load(open(mf, "r", encoding="utf-8"))
             for a in md.get("assets", []):
+                old = by_id.get(a["id"])
+                if old and any(old.get(k) != a.get(k) for k in ("file", "source_page", "sha256", "license", "artist", "review")):
+                    raise SystemExit(f"Conflicting provenance for {a['id']}")
                 by_id[a["id"]] = a
         with open(os.path.join(proj, "assets_manifest.json"), "w", encoding="utf-8") as f:
             json.dump({"assets": list(by_id.values())}, f, indent=2, ensure_ascii=False)

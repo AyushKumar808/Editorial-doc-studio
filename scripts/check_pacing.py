@@ -6,11 +6,11 @@ Enforces the Golden Middle Ground — BOTH floors (never slow/boring) AND ceilin
 
   HOOK mode (0:00–1:00 trailer):
     avg cut 2.2–4.5s | max shot <= 7.5s | min shot >= 1.5s | screenshot >= 2.5s
-    SFX 14–26/min | flashes <= 18/min | shakes <= 10/min | real media >= 10/min
+    SFX 20–30/min | flashes <= 18/min | shakes <= 10/min | real media >= 10/min
 
   BODY mode (1:00+ documentary explanation & data):
     avg cut 4.8–8.0s | max shot <= 11.5s | min shot >= 2.8s | screenshot >= 5.0s
-    SFX 7–15/min | flashes <= 4.5/min | shakes <= 3.5/min | real media >= 6/min
+    SFX 16–24/min | flashes <= 4.5/min | shakes <= 3.5/min | real media >= 6/min
 
 Exits with code 1 if ANY chapter breaks its floor or ceiling.
 """
@@ -26,8 +26,8 @@ MODES = {
         "max_single_shot": 7.5,
         "min_single_shot": 1.5,
         "min_screenshot_hold": 2.5,
-        "min_sfx_pm": 14.0,
-        "max_sfx_pm": 26.0,
+        "min_sfx_pm": 20.0,
+        "max_sfx_pm": 30.0,
         "max_flash_pm": 18.0,
         "max_shake_pm": 10.0,
         "min_media_pm": 10.0,
@@ -38,8 +38,8 @@ MODES = {
         "max_single_shot": 11.5,
         "min_single_shot": 2.8,
         "min_screenshot_hold": 5.0,
-        "min_sfx_pm": 7.0,
-        "max_sfx_pm": 15.0,
+        "min_sfx_pm": 16.0,
+        "max_sfx_pm": 24.0,
         "max_flash_pm": 4.5,
         "max_shake_pm": 3.5,
         "min_media_pm": 6.0,
@@ -70,7 +70,11 @@ def check_chapter(cid: str, start: float, end: float, shots: list[dict], bridge_
     min_shot = min(shot_durs)
 
     sfx_count = sum(len(s.get("sfx") or []) for s in shots) + len(bridge_sfx or [])
-    sfx_pm = sfx_count / mins
+    # Respect explicit quiet passages without giving high-density passages a free pass.
+    quiet = sum(s["end"]-s["t"] for s in shots if
+                s.get("direction", {}).get("sound", {}).get("mode") == "pause" and not s.get("sfx"))
+    active = max(0, dur - quiet)
+    sfx_pm = 60 * sfx_count / max(.1, active)
     flash_count = sum(1 for s in shots if s.get("flash", False) and float(s["t"]) > 0.0)
     flash_pm = flash_count / mins
     shake_count = sum(1 for s in shots if s.get("shake", False))
@@ -80,10 +84,27 @@ def check_chapter(cid: str, start: float, end: float, shots: list[dict], bridge_
     for s in shots:
         kind = (s.get("kind") or "").lower()
         mids = s.get("media_ids") or []
-        if mids or kind in ("photo", "screenshot", "split_photo", "tear_wipe"):
-            media_placements += max(1, len(mids)) if mids else 1
+        mids = {str(mid).strip() for mid in mids if mid and str(mid).strip()}
+        if not mids and kind in ("photo", "screenshot", "split_photo", "tear_wipe", "footage"):
+            errs.append(f"[{cid}] {kind} at {s['t']}s requires actual media_ids")
+        media_placements += len(mids)
+        if len(s.get("points", [])) > max(1, int((s["end"] - s["t"]) / 1.75)):
+            errs.append(f"[{cid}] Too many takeaways at {s['t']}s. Split or hold longer.")
     media_pm = media_placements / mins
 
+    # Diagnose repeated sounds by recording ID, independent of pitch and gain edits.
+    recent = {}
+    for hit in sorted([dict(fx, t=fx.get("t", sh["t"])) for sh in shots for fx in sh.get("sfx") or []]
+                      + list(bridge_sfx or []), key=lambda fx: float(fx.get("t", start))):
+        sid = hit.get("id", "")
+        if not sid or sid.startswith("pick:"):
+            continue
+        now = float(hit.get("t", start))
+        window = [ts for ts in recent.get(sid, []) if now-ts < 30] + [now]
+        recent[sid] = window
+        if len(window) == 3:
+            if not str(hit.get("motif") or "").strip():
+                errs.append(f"[{cid}] {sid} repeated within 30s at {now:.2f}s. Explain motif or vary the recording.")
     # Avg cut floor + ceiling
     if avg_cut < cfg["min_avg_cut"]:
         errs.append(f"[{cid} ({mode})] Avg cut {avg_cut:.1f}s < {cfg['min_avg_cut']:.1f}s (over-cut / too fast!)")
@@ -108,9 +129,9 @@ def check_chapter(cid: str, start: float, end: float, shots: list[dict], bridge_
         errs.append(f"[{cid} ({mode})] {len(short_ss)} proof screenshot(s) shorter than {cfg['min_screenshot_hold']:.1f}s hold: {ex}")
 
     # SFX floor + ceiling
-    if sfx_pm < cfg["min_sfx_pm"]:
+    if active > 0 and sfx_count < int(active * cfg["min_sfx_pm"] / 60 + .5):
         errs.append(f"[{cid} ({mode})] SFX {sfx_pm:.1f}/min < {cfg['min_sfx_pm']:.1f}/min (too dry!)")
-    if sfx_pm > cfg["max_sfx_pm"]:
+    if sfx_count > int(active * cfg["max_sfx_pm"] / 60 + .5):
         errs.append(f"[{cid} ({mode})] SFX {sfx_pm:.1f}/min > {cfg['max_sfx_pm']:.1f}/min (SFX spam — hurts voiceover clarity!)")
 
     # Flash & shake restraint ceilings
@@ -168,6 +189,8 @@ def main():
     all_errs = []
 
     if "chapters" in data and "shots" in data:
+        if data.get("boundary_warnings"):
+            all_errs.extend(data["boundary_warnings"])
         for ch in data["chapters"]:
             cid = ch["chapter"]
             st, en = float(ch["start"]), float(ch["end"])

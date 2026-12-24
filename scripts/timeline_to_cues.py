@@ -77,7 +77,7 @@ def sync_real_sfx_config(force_index: bool = False):
             with open(REAL_SFX_CFG, "r", encoding="utf-8") as f:
                 old = json.load(f)
             libs = old.get("libraries") or []
-            if len(libs) == 1 and libs[0].get("path", "").replace("\\", "/") == norm_sfx:
+            if len(libs) == 1 and os.path.normcase(libs[0].get("path", "")) == os.path.normcase(norm_sfx):
                 need_write = False
         except Exception:
             pass
@@ -229,44 +229,71 @@ def refresh_credits_from_resolved(proj: str, plan: dict, resolved_path: str, cat
     if used_sfx:
         cmd += ["--sfx", ",".join(sorted(used_sfx))]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
+    if any(c.get("source") == "uisfx" for c in res.get("cues", [])):
+        credits = os.path.join(proj, "audio_credits.json")
+        with open(credits, encoding="utf8") as f:
+            manifest = json.load(f)
+        manifest.setdefault("sfx", []).append({
+            "pack": "UISFX by Yuki Capital", "license": "CC0 1.0",
+            "source_url": "https://github.com/romainsimon/uisfx/blob/main/LICENSE-AUDIO"})
+        with open(credits, "w", encoding="utf8") as f:
+            json.dump(manifest, f, indent=2, ensure_ascii=False)
     print(f"CREDITS SYNCED: {len(bgm_ids)} BGM + {len(used_sfx)} resolved DB SFX -> audio_credits.json")
 
 
 def run_verify(resolved_path: str, sfx_track: str, strict: bool):
     if not (os.path.exists(resolved_path) and os.path.exists(sfx_track)):
-        return
+        raise SystemExit("Missing rendered stems or resolved cues")
     proc = subprocess.run(
         [sys.executable, os.path.join(REAL_SFX_SCRIPTS, "verify.py"), resolved_path, sfx_track, "--json"],
         capture_output=True, text=True,
     )
     try:
         data = json.loads(proc.stdout)
-        rows = data.get("rows") or []
+        rows = data["rows"]
+        with open(resolved_path, encoding="utf8") as f:
+            expected = sum(not c.get("bed") for c in json.load(f)["cues"])
+        if len(rows) != expected:
+            raise SystemExit(f"Incomplete cue verification: {len(rows)} of {expected}")
         missing = sum(1 for r in rows if r.get("present") is False)
-        bad = data.get("bad") or []
+        bad = data["bad"]
+        count = len(bad) if isinstance(bad, list) else int(bad)
+        if proc.returncode not in (0, 1) or (proc.returncode and not count and not missing):
+            raise SystemExit(f"Verifier failed: exit {proc.returncode}, peak={data.get('peak_db')}")
+        report = os.path.join(os.path.dirname(resolved_path), "audio_verify.json")
+        with open(report, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
         peak_db = float(data.get("peak_db", -99.0))
         mono = data.get("mono") or {}
         loss_db = mono.get("loss_db")
         mono_txt = f" | mono={loss_db:.1f}dB" if loss_db is not None else ""
         clip = peak_db >= -0.05
-        status = "FAIL" if (clip or missing or (strict and bad)) else ("WARN" if bad else "OK")
-        print(f"VERIFY: {status} | cues={len(rows)} missing={missing} off={len(bad)} | sfx_peak={peak_db:.1f}dB{mono_txt}")
+        status = "FAIL" if (clip or missing or (strict and (count or mono.get("bad")))) else ("WARN" if bad else "OK")
+        print(f"VERIFY: {status} | cues={len(rows)} missing={missing} off={count} | sfx_peak={peak_db:.1f}dB{mono_txt}")
         if status == "FAIL":
             raise SystemExit(1)
     except json.JSONDecodeError:
         print(f"VERIFY: exit={proc.returncode} (non-JSON output)")
-        if strict and proc.returncode != 0:
-            raise SystemExit(1)
+        raise SystemExit(1)
 
 
-def run_critique_compact(proj: str, resolved_path: str, sfx_track: str, strict: bool):
+def run_critique_compact(proj: str, resolved_path: str, sfx_track: str, strict: bool,
+                         moments=None, review_round=1, enforce_mix=False):
     if not (os.path.exists(resolved_path) and os.path.exists(sfx_track)):
-        return
+        raise SystemExit("Missing rendered stems or resolved cues")
     out_md = os.path.join(proj, "audio_critique.md")
+    flags = ["--rounds", str(review_round), "--listen-out", os.path.join(proj, "audio_review.wav")]
+    if review_round > 1:
+        flags.append("--append")
+    if moments:
+        dest = os.path.join(proj, "picture_moments.json")
+        with open(dest, "w", encoding="utf8") as f:
+            json.dump({"moments": moments}, f, indent=2)
+        flags += ["--moments", dest]
     proc = subprocess.run(
         [
             sys.executable, os.path.join(REAL_SFX_SCRIPTS, "critique.py"),
-            resolved_path, sfx_track, "--voice", "--out", out_md, "--json",
+            resolved_path, sfx_track, "--voice", "--out", out_md, "--json", *flags,
         ],
         capture_output=True, text=True,
     )
@@ -280,16 +307,27 @@ def run_critique_compact(proj: str, resolved_path: str, sfx_track: str, strict: 
             except json.JSONDecodeError:
                 pass
     if last_json:
+        with open(os.path.join(proj, f"audio_round_{review_round}.json"), "w", encoding="utf8") as f:
+            json.dump(last_json, f, indent=2)
         axes = last_json.get("axes") or {}
         ax_str = " ".join(f"{k}={v:.0f}" for k, v in sorted(axes.items()) if isinstance(v, (int, float)))
         verdict = last_json.get("verdict", "?")
         print(f"CRITIQUE: {verdict} | {ax_str} | full={os.path.basename(out_md)}")
         for i, pr in enumerate((last_json.get("problems") or [])[:3], 1):
             print(f"  {i}. {str(pr)[:160]}")
+        if enforce_mix:
+            # The film's explicit holds and bed choices have their own pacing check.
+            weak = [k for k, v in axes.items() if k != "pacing" and isinstance(v, (float, int)) and v < 8]
+            if moments and not isinstance(axes.get("coverage"), (int, float)):
+                weak.append("missing coverage")
+            if weak or not axes or proc.returncode not in (0, 1):
+                raise SystemExit(f"Fix mix before delivery: {weak}. Inspect {out_md}")
         if strict and verdict != "PASS":
             raise SystemExit(1)
     else:
         print(f"CRITIQUE: exit={proc.returncode} (report={os.path.basename(out_md)})")
+        if strict or enforce_mix:
+            raise SystemExit("Critique unavailable")
 
 
 def main():
@@ -303,6 +341,8 @@ def main():
     p.add_argument("--force-index", action="store_true", help="Force real-sfx library_index.json rebuild")
     p.add_argument("--run", action="store_true", help="Run real-sfx mix.py (+ verify, compact critique, credits sync)")
     p.add_argument("--plan", action="store_true", help="Dry-run mix.py --plan (resolve picks without rendering)")
+    p.add_argument("--dialogue", choices=["standard", "controlled"], default="standard",
+                   help="Controlled: gentle second stage peak compression before voice-keyed ducking")
     p.add_argument("--voice-depth", default="normal", choices=["light", "normal", "deep"])
     p.add_argument("--no-voice-safe", action="store_true")
     p.add_argument("--no-duck-music", action="store_true")
@@ -319,8 +359,11 @@ def main():
     p.add_argument("--no-critique", action="store_true")
     p.add_argument("--strict-verify", action="store_true")
     p.add_argument("--strict-critique", action="store_true")
+    p.add_argument("--review-round", type=int, default=1, help="Current mix revision, increment after a change")
     args = p.parse_args()
 
+    if args.review_round < 1 or args.strict_verify and (args.no_verify or args.no_critique):
+        p.error("Use a positive review round and keep verification and critique enabled in strict mode")
     proj = os.path.abspath(args.project)
     plan_path = os.path.join(proj, "audio_plan.json")
     if not os.path.exists(plan_path):
@@ -344,9 +387,12 @@ def main():
 
     # 1. Prep voice_stem.wav (named with 'voice' so real-sfx strictly keys ducking on speech!)
     voice_stem = os.path.join(proj, "voice_stem.wav")
+    voice_filter = VOICE_AF
+    if args.dialogue == "controlled":
+        voice_filter += ",acompressor=threshold=-13dB:ratio=3:attack=3:release=95:makeup=1.2:detection=peak"
     if not (args.skip_stems and os.path.exists(voice_stem)):
         subprocess.run(
-            ["ffmpeg", "-y", "-i", voice_in, "-af", VOICE_AF, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", voice_stem],
+            ["ffmpeg", "-y", "-i", voice_in, "-af", voice_filter, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", voice_stem],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
 
@@ -385,10 +431,10 @@ def main():
 
     if missing:
         uniq = sorted(set(missing))
-        print(f"WARN: Missing SFX in DB (fetch via fetch_openverse_sfx.py): {', '.join(uniq)}", file=sys.stderr)
+        raise SystemExit(f"Missing SFX in DB: {', '.join(uniq)}")
 
     base_audio = [{"file": voice_stem.replace("\\", "/"), "keep_level": True}]
-    if os.path.exists(bgm_stem):
+    if plan.get('bgm_tracks') and os.path.exists(bgm_stem):
         base_audio.append({"file": bgm_stem.replace("\\", "/"), "keep_level": True})
 
     sheet = {
@@ -466,7 +512,9 @@ def main():
     if not args.no_verify:
         run_verify(resolved_path, sfx_track, strict=args.strict_verify)
     if not args.no_critique:
-        run_critique_compact(proj, resolved_path, sfx_track, strict=args.strict_critique)
+        run_critique_compact(proj, resolved_path, sfx_track, strict=args.strict_critique,
+                             moments=plan.get("picture_moments"), review_round=args.review_round,
+                             enforce_mix=args.strict_verify)
 
 
 if __name__ == "__main__":

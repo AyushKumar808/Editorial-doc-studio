@@ -1,15 +1,265 @@
 {
   "chapter": "ch01",
   "mode": "body",
-  "start": 60.0,
-  "end": 90.0,
-  "label": "CH 01 · CONTEXT",
-  "shots": [
-    { "t": 60.0, "end": 66.0, "kind": "map", "layout": "slate_map", "media_ids": [], "flash": true, "shake": false, "beats": [60.2, 63.0], "sfx": [{ "id": "whoosh_1", "gain": 0.36, "max_dur": 0.8 }] },
-    { "t": 66.0, "end": 72.5, "kind": "screenshot", "layout": "browser_spotlight", "media_ids": ["placeholder_ss_1"], "flash": false, "shake": false, "beats": [66.5, 69.2], "sfx": [{ "id": "paper_1", "gain": 0.40, "max_dur": 0.8 }] },
-    { "t": 72.5, "end": 78.0, "kind": "photo", "layout": "polaroid_right", "media_ids": ["placeholder_photo_1"], "flash": false, "shake": false, "beats": [72.8, 75.5], "sfx": [{ "id": "shutter_1", "gain": 0.42, "max_dur": 0.5 }] },
-    { "t": 78.0, "end": 84.0, "kind": "chart", "layout": "iso_bars", "media_ids": ["placeholder_photo_2"], "flash": false, "shake": true, "beats": [78.4, 81.2], "sfx": [{ "id": "impact_3", "gain": 0.44, "max_dur": 0.9 }] },
-    { "t": 84.0, "end": 90.0, "kind": "photo", "layout": "split_screen", "media_ids": ["placeholder_photo_3"], "flash": false, "shake": false, "beats": [84.4, 87.2], "sfx": [{ "id": "paper_2", "gain": 0.44, "max_dur": 0.8 }] }
+  "start": 60,
+  "end": 90,
+  "label": "From quay to gate",
+  "ambient": [
+    {
+      "id": "amb_city_distant",
+      "t": 77.5,
+      "end": 89.75,
+      "fade_in": 1.1,
+      "fade_out": 1.6,
+      "gain_db": -17
+    }
   ],
-  "bridge_sfx": []
+  "bridge_sfx": [],
+  "shots": [
+    {
+      "t": 60,
+      "end": 66,
+      "kind": "photo",
+      "layout": "quay_overhead",
+      "media_ids": [
+        "harbor"
+      ],
+      "media_use": {
+        "harbor": "Harbor geography, illustrative only"
+      },
+      "direction": {
+        "takeaway": "Find the route from ship to gate",
+        "visual": "Hold overhead and trace a path across the quay",
+        "evidence": {
+          "role": "context",
+          "why": "Harbor geography, illustrative only"
+        },
+        "reading": {
+          "ready": 62.4,
+          "words": 6,
+          "hold": 3.2
+        },
+        "motion": "Draw the actual walking route",
+        "sound": {
+          "mode": "accent",
+          "why": "The frame locks before the route appears",
+          "sync": [
+            60.45,
+            62.2
+          ]
+        },
+        "connection": "Follow the ship from the previous scene"
+      },
+      "sfx": [
+        {
+          "t": 60.45,
+          "id": "shutter_1",
+          "gain_db": -11,
+          "anchor": "peak"
+        },
+        {
+          "t": 62.2,
+          "id": "marker_1",
+          "gain_db": -15,
+          "anchor": "peak"
+        }
+      ]
+    },
+    {
+      "t": 66,
+      "end": 72,
+      "kind": "photo",
+      "layout": "manifest_detail",
+      "media_ids": [
+        "manifest"
+      ],
+      "media_use": {
+        "manifest": "Reviewed cargo label fields"
+      },
+      "direction": {
+        "takeaway": "Each box needs a matching label",
+        "visual": "Put the document next to the box label",
+        "evidence": {
+          "role": "document",
+          "why": "Reviewed cargo label fields"
+        },
+        "reading": {
+          "ready": 68.4,
+          "words": 6,
+          "hold": 3.2
+        },
+        "motion": "Match the two codes by aligning them",
+        "sound": {
+          "mode": "accent",
+          "why": "Paper opens and the match locks into place",
+          "sync": [
+            66.45,
+            68.2
+          ]
+        },
+        "connection": "The route ends at the first box"
+      },
+      "sfx": [
+        {
+          "t": 66.45,
+          "id": "paper_1",
+          "gain_db": -11,
+          "anchor": "peak"
+        },
+        {
+          "t": 68.2,
+          "id": "uisfx:studio/lock",
+          "gain_db": -15,
+          "anchor": "peak"
+        }
+      ]
+    },
+    {
+      "t": 72,
+      "end": 78,
+      "kind": "photo",
+      "layout": "gate_form",
+      "media_ids": [
+        "gate_pass"
+      ],
+      "media_use": {
+        "gate_pass": "Reviewed gate pass for this terminal"
+      },
+      "direction": {
+        "takeaway": "The gate is a second check",
+        "visual": "Isolate the pass and the signature field",
+        "evidence": {
+          "role": "document",
+          "why": "Reviewed gate pass for this terminal"
+        },
+        "reading": {
+          "ready": 74.4,
+          "words": 6,
+          "hold": 3.2
+        },
+        "motion": "A narrow mask reveals the signature",
+        "sound": {
+          "mode": "accent",
+          "why": "The scan marks a second control point",
+          "sync": [
+            72.45,
+            74.2
+          ]
+        },
+        "connection": "Contrast the label with the gate pass"
+      },
+      "sfx": [
+        {
+          "t": 72.45,
+          "id": "shutter_2",
+          "gain_db": -11,
+          "anchor": "peak"
+        },
+        {
+          "t": 74.2,
+          "id": "uisfx:studio/select",
+          "gain_db": -15,
+          "anchor": "peak"
+        }
+      ]
+    },
+    {
+      "t": 78,
+      "end": 84,
+      "kind": "photo",
+      "layout": "street_level",
+      "media_ids": [
+        "queue"
+      ],
+      "media_use": {
+        "queue": "Vehicle queue for location context"
+      },
+      "direction": {
+        "takeaway": "Waiting has a physical cost",
+        "visual": "Follow the queue from the road to the booth",
+        "evidence": {
+          "role": "context",
+          "why": "Vehicle queue for location context"
+        },
+        "reading": {
+          "ready": 80.4,
+          "words": 6,
+          "hold": 3.2
+        },
+        "motion": "Track from the cab to the clock",
+        "sound": {
+          "mode": "accent",
+          "why": "Shift to street perspective and underline waiting",
+          "sync": [
+            78.45,
+            80.2
+          ]
+        },
+        "connection": "The gate becomes a bottleneck"
+      },
+      "sfx": [
+        {
+          "t": 78.45,
+          "id": "swoosh_1",
+          "gain_db": -11,
+          "anchor": "peak"
+        },
+        {
+          "t": 80.2,
+          "id": "clock_1",
+          "gain_db": -15,
+          "anchor": "peak"
+        }
+      ]
+    },
+    {
+      "t": 84,
+      "end": 90,
+      "kind": "photo",
+      "layout": "wide_return",
+      "media_ids": [
+        "road"
+      ],
+      "media_use": {
+        "road": "Road leaving this terminal"
+      },
+      "direction": {
+        "takeaway": "The route resumes outside the gate",
+        "visual": "Return to a wide view of the road",
+        "evidence": {
+          "role": "context",
+          "why": "Road leaving this terminal"
+        },
+        "reading": {
+          "ready": 86.4,
+          "words": 6,
+          "hold": 3.2
+        },
+        "motion": "Extend the route beyond the booth",
+        "sound": {
+          "mode": "accent",
+          "why": "Carry the line across the cut and release it",
+          "sync": [
+            84.45,
+            86.2
+          ]
+        },
+        "connection": "Pay off the opening route"
+      },
+      "sfx": [
+        {
+          "t": 84.45,
+          "id": "marker_1",
+          "gain_db": -11,
+          "anchor": "peak"
+        },
+        {
+          "t": 86.2,
+          "id": "whoosh_2",
+          "gain_db": -15,
+          "anchor": "peak"
+        }
+      ]
+    }
+  ]
 }

@@ -1,16 +1,20 @@
 # Project Config & Chapter Schemas
 
-Minimal valid shapes consumed by `scripts/`. Starters live in `templates/` (`storyboard_spine.json`, `timeline_chXX.json`, `ch00_example.js`, `index.html`).
+Read [direction.md](direction.md) for media_use, reviews, footage and proof records. Basic shapes consumed by `scripts/`. Starters live in `templates/` (`storyboard_spine.json`, `timeline_chXX.json`, `ch00_example.js`, `index.html`).
 
 ## 1. `asset_requests_chXX.json` → `fetch_licensed_assets.py`
 ```json
 {
   "items": [
+    { "id": "harbor", "mode": "openverse_images", "query": "Shanghai port cargo cranes", "min_width": 1400 },
+    { "id": "container_detail", "mode": "pexels", "query": "container ship close up", "aspect": "landscape" },
     { "id": "mao_portrait", "mode": "wikipedia_article", "query": "Mao Zedong", "prefer": ["portrait", "LEAD"], "min_width": 500 },
     { "id": "shenzhen_skyline", "mode": "commons_search", "query": "Shenzhen skyline Futian", "min_width": 1200, "aspect": "landscape" }
   ]
 }
 ```
+
+Run with --preview-only to list candidates. Pin provider_id from the response to choose an exact result. Set PEXELS_API_KEY in the environment only when using Pexels. Use individual IDs for each intended file and review the original page before use.
 
 ## 2. `screenshots_chXX.json` → `capture_screenshots.mjs`
 ```json
@@ -37,7 +41,7 @@ Auto-writes pixel-exact `<id>.targets.json` + merged `targets.json` (`Range.getC
 
 ## 4. `work/chXX/timeline_chXX.json` → `check_pacing.py` & `build_timeline.py`
 - Required per chapter: `chapter`, `mode` (`"body"` default; `"hook"` only for true opening trailer), `start`, `end`, `label`, `shots[]`, optional `full_video_offset`, `bridge_sfx[]`, `ambient[]`.
-- Per shot: `{ "t", "end", "kind", "layout", "media_ids": [], "flash": false, "shake": false, "beats": [], "sfx": [{ "id": "whoosh_1", "gain": 0.36, "max_dur": 0.8 }] }`. (See `templates/timeline_chXX.json`.)
+- Every shot requires the seven direction fields in [direction.md](direction.md), plus media_use for each image and timed proof for each claim. The other shot fields include `{ "t", "end", "kind", "layout", "media_ids": [], "flash": false, "shake": false, "beats": [], "sfx": [{ "id": "whoosh_1", "gain": 0.36, "max_dur": 0.8 }] }`. (See `templates/timeline_chXX.json`.)
 - `real-sfx` powers inside `sfx[]`/`bridge_sfx[]`: use `"id": "pick:whoosh"` (or `"pick": {"role":"whoosh","dark":true}`) for auto variety, `"id": "uisfx:<name>"`, and optional `role`, `anchor`, `pitch`, `lowpass`, `highpass`, `pan`, `reverse`, `fade_in`, `fade_out`, `loop_to`, `fit_dur`, `layers`, `gain_db`.
 - Optional `ambient[]`: `[{ "id": "amb_city_distant" | "pick:ambience", "t": 60, "end": 120, "gain_db": -15, "lowpass": 4200 }]` (auto `loop_to`, fades, `role: "ambience"`).
 
@@ -60,4 +64,4 @@ Contains `music[]` (`title`, `artist`, `license`, `license_url`, `source_url`, `
 ```js
 export function drawCh0(st, t, IMG, dur, chStart, chEnd) { /* deterministic f(t); IMG = { assetId: HTMLImageElement } */ }
 ```
-`build_timeline.py` auto-generates `chapters_registry.js` (aliased imports for `export function draw*` or `export default`) and used-only `assets_registry.js` — zero manual `index.html` edits! (Optional `window.CUSTOM_OVERLAY(st, t, IMG, dur)` supports cross-boundary wipes.) Tweak any shot and re-render just that 60s chunk via `render_parallel.mjs --only <chunkIndex>`.
+`build_timeline.py` auto-generates `chapters_registry.js` (aliased imports for `export function draw*` or `export default`) and used-only `assets_registry.js` — zero manual `index.html` edits! (Optional `window.CUSTOM_OVERLAY(st, t, IMG, dur)` supports cross-boundary wipes.) Use `--only <chunkIndex> --no-concat` for inspection. Rebuild all stale chunks before final assembly.

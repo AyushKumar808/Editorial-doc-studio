@@ -6,7 +6,7 @@
  *   - Uses `window.__EXPLAINER_READCHECK__(t)` (already built into `vendor/stage.js`):
  *       HARD FAIL: JS/console/HTTP>=400/requestfailed, BLANK/flat frame (ignoring cut flash windows),
  *                  non-creative text clipped outside frame edges, non-subtitle text inside y>928 subtitle zone.
- *       WARN + annotated high-res crop (never forces timid layouts!): text overlaps (incl. stamps/parallax),
+ *       WARN + annotated crops: minor overlaps, small type, repeated frames,
  *                  soft safe-margin drifts, creative role edge-bleeds (`stamp`, `parallax_*`).
  *   - Saves: `qa_report.json` (full details), compact `qa_sheet_*.jpg` (1 mid frame/shot, 4x4 overview),
  *            and `qa_flagged_*.jpg` (960x540 red/amber-boxed crops ONLY for flagged frames).
@@ -106,8 +106,9 @@ function analyzeReadcheck(rc, { noSubtitles = false, aspect = "16:9" } = {}) {
       ) {
         continue;
       }
-      warns.push({
-        kind: "OVERLAP",
+      const obstruction = ratio >= .55 && [a,b].some(tx => !CREATIVE_BLEED_ROLES.has(tx.role));
+      (obstruction ? hard : warns).push({
+        kind: obstruction ? "OBSCURED_TEXT" : "OVERLAP",
         msg: `"${String(a.text).slice(0, 22)}" [${a.role || "body"}] ↔ "${String(b.text).slice(0, 22)}" [${b.role || "body"}] (${Math.round(ratio * 100)}%)`,
         box: [Math.min(a.x0, b.x0), Math.min(a.y0, b.y0), Math.max(a.x1, b.x1), Math.max(a.y1, b.y1)],
       });
@@ -152,12 +153,29 @@ function buildSamples({ timesArg, fromTlPath, count, dur, sampleMode }) {
         raw.push({ t: Number((s1 - pad).toFixed(2)), tag: "end", overview: false });
       }
     }
+    for (const sh of shots) {
+      // Equal-duration bins avoid rewarding short shots or repeated proof events.
+      if (!Number.isFinite(sh.t) || !Number.isFinite(sh.end) || sh.t < 0 || sh.end <= sh.t || sh.end > dur+.1) {
+        throw new Error("Invalid shot interval at " + sh.t);
+      }
+      const bins = Math.ceil(sh.end-sh.t);
+      for (let j=0; j<bins; j++) {
+        const t = Number((sh.t + (j+.5)*(sh.end-sh.t)/bins).toFixed(6));
+        raw.push({t, tag:"coverage", overview:false});
+      }
+      for (const check of sh.proof || []) {
+        if (!Number.isFinite(check.at) || check.at < sh.t || check.at >= sh.end || !check.value) {
+          throw new Error("Invalid proof check at " + sh.t);
+        }
+        raw.push({ t:check.at, tag:"proof", overview:false, check });
+      }
+    }
     // Deduplicate timestamps closer than 0.15s (preserve overview=true)
     raw.sort((a, b) => a.t - b.t);
     const dedup = [];
     for (const item of raw) {
       const prev = dedup[dedup.length - 1];
-      if (prev && Math.abs(item.t - prev.t) < 0.15) {
+      if (prev && prev.tag !== "coverage" && item.tag !== "coverage" && !prev.check && !item.check && Math.abs(item.t - prev.t) < 0.15) {
         if (item.overview) prev.overview = true;
       } else {
         dedup.push(item);
@@ -222,6 +240,44 @@ try {
   });
 
   const qCap = noSubtitles ? "&nocap=1" : "";
+  // Observe actual Canvas draw calls, including custom code outside the stage text API.
+  await page.addInitScript(() => {
+    const proto = CanvasRenderingContext2D.prototype;
+    const draw = proto.drawImage, fill = proto.fillText;
+    const sources = new WeakMap();
+    const clear = proto.clearRect;
+    proto.clearRect = function (x, y, w, h) {
+      if (x === 0 && y === 0 && w >= this.canvas.width && h >= this.canvas.height) sources.delete(this.canvas);
+      return clear.call(this, x, y, w, h);
+    };
+    proto.drawImage = function (img, ...args) {
+      const dest = this.canvas, ids = img?.dataset?.mediaId ? [img.dataset.mediaId] : sources.get(img);
+      if (ids && this.globalAlpha >= .1) {
+        const x = args.at(args.length === 2 ? -2 : -4), y = args.at(args.length === 2 ? -1 : -3);
+        const w = args.length === 2 ? img.width : args.at(-2), h = args.length === 2 ? img.height : args.at(-1);
+        const m = this.getTransform();
+        const rect = [[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(([x,y]) => m.transformPoint({x,y}));
+        const span = (k, bound) => Math.min(bound, Math.max(...rect.map(p => p[k]))) - Math.max(0, Math.min(...rect.map(p => p[k])));
+        if (span("x", dest.width) >= 20 && span("y", dest.height) >= 20) {
+          if (!sources.has(dest)) sources.set(dest, new Set());
+          for (const id of ids) {
+            sources.get(dest).add(id);
+            if (dest.id === "explainer-canvas") {
+              window.qaDraw?.ids.add(id);
+              if (this.globalAlpha >= .45 && span("x", dest.width)*span("y", dest.height) >= .15*dest.width*dest.height) {
+                window.qaDraw?.prominent.add(id);
+              }
+            }
+          }
+        }
+      }
+      return draw.call(this, img, ...args);
+    };
+    proto.fillText = function (str, ...args) {
+      if (this.globalAlpha > .35 && this.canvas.id === "explainer-canvas") window.qaDraw?.labels.add(String(str));
+      return fill.call(this, str, ...args);
+    };
+  });
   await page.goto(`${srv.baseUrl}${resolved.urlPath}?aspect=${encodeURIComponent(aspect)}&capture=1${qCap}`, { waitUntil: "networkidle", timeout: 60000 });
   await page.waitForFunction(() => window.READY === true && typeof window.seekTo === "function", null, { timeout: 60000 });
 
@@ -236,9 +292,13 @@ try {
   let hardCount = 0;
   let warnCount = 0;
 
+  const shots = fromTlPath ? JSON.parse(fs.readFileSync(fromTlPath, "utf8")).shots : [];
+  const seen = new Map(), fingerprints = [], observed = [];
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i];
-    const evalRes = await page.evaluate((tt) => {
+    const evalRes = await page.evaluate(async tt => {
+      await window.prepareMedia?.(tt);
+      window.qaDraw = {ids: new Set(), prominent:new Set(), labels: new Set()};
       const rc = typeof window.__EXPLAINER_READCHECK__ === "function"
         ? window.__EXPLAINER_READCHECK__(tt)
         : (window.seekTo(tt), null);
@@ -266,12 +326,13 @@ try {
           }
           const mean = sum / n;
           const variance = Math.max(0, sumSq / n - mean * mean);
-          probe = { mean, std: Math.sqrt(variance) };
+          probe = { mean, std: Math.sqrt(variance),
+            signature: Array.from(data.slice(0,64*30*4)).filter((_,k) => k%4 === 1) };
         }
       } catch {
         probe = null;
       }
-      return { rc, probe };
+      return { rc, probe, prominent:[...window.qaDraw.prominent], ids: [...window.qaDraw.ids], labels: [...window.qaDraw.labels] };
     }, s.t);
 
     const rc = evalRes.rc;
@@ -284,6 +345,46 @@ try {
         msg: `blank/flat frame detected (mean=${probe.mean.toFixed(1)}, std=${probe.std.toFixed(1)})`,
         box: [20, 20, vpW - 20, vpH - 20],
       });
+    }
+    const issue = (kind, msg, severity=hard) => severity.push({kind, msg, box:[18,18,vpW-18,vpH-18]});
+    const shot = shots.find(sh => s.t >= sh.t && s.t < sh.end);
+    observed.push({t:s.t, media:evalRes.ids, prominent:evalRes.prominent, labels:evalRes.labels, tag:s.tag,
+      foreground:(rc?.texts || []).filter(tx => tx.alpha >= .55 && tx.y1 <= 928 && tx.y1-tx.y0 >= 24).map(tx => tx.text),
+      green64x30: probe ? Buffer.from(probe.signature).toString("base64") : null});
+    if (!probe) issue("MISSING_PROBE", "Could not sample the rendered canvas");
+    if (s.check) {
+      const {value, label, axis = "row"} = s.check;
+      const visible = (rc?.texts || []).filter(tx => tx.alpha >= .55 && tx.y1 <= 928);
+      const find = literal => visible.filter(tx => tx.text.trim().toLowerCase() === String(literal).trim().toLowerCase());
+      const matches = find(value);
+      const coord = tx => axis === "column" ? (tx.x0 + tx.x1)/2 : (tx.y0 + tx.y1)/2;
+      if (!matches.length || (label && !find(label).some(a => matches.some(b => Math.abs(coord(a)-coord(b)) <= 55)))) {
+        issue("PROOF", "Missing or misplaced " + [label,value].filter(Boolean).join(" / "));
+      }
+    }
+    const text = evalRes.labels.join(" ");
+    if (/REPLACE WITH|LOREM IPSUM|INSERT (TITLE|IMAGE)|PLACEHOLDER/i.test(text)) issue("PLACEHOLDER", text.slice(0,110));
+    if (shot) {
+      if (!seen.has(shot)) seen.set(shot, new Set());
+      for (const id of evalRes.ids) seen.get(shot).add(id);
+      const next = samples[i+1];
+      if (!timesArg && (!next || next.t >= shot.end)) {
+        for (const id of shot.media_ids || []) {
+          if (!seen.get(shot).has(id)) issue("UNSEEN_MEDIA", id + " not drawn at any sample");
+        }
+      }
+      if (s.overview && probe) {
+        const avgDiff = prev => prev.reduce((sum,v,k)=>sum+Math.abs(v-probe.signature[k]),0)/prev.length;
+        const near = fingerprints.filter(f=>avgDiff(f) < 4);
+        if (near.length >= 2) issue("REPEATED_FRAME", "Three near-identical shot midpoints. Review motion and layout.", warns);
+        fingerprints.push(probe.signature);
+      }
+      const readable = (rc?.texts || []).filter(tx => tx.alpha >= .5 && tx.y1 < 928);
+      const words = readable.reduce((n,tx)=>n+String(tx.text).trim().split(/\s+/).length,0);
+      if (words > (shot.end-shot.t)*4+5) {
+        issue("READ_TIME", words + " foreground words", words > (shot.end-shot.t)*6+8 ? hard : warns);
+      }
+      if (readable.some(tx=>tx.y1-tx.y0 < 24)) issue("PHONE_SIZE", "Check small type at 360px", warns);
     }
     const hasFlags = hard.length > 0 || warns.length > 0;
     const needCapture = (!noOverview && s.overview) || hasFlags;
@@ -397,9 +498,11 @@ try {
     }
   }
 
+  if (hardCount) errors.push("READCHECK HARD FAIL: " + hardCount + " issue(s). Inspect flagged frames.");
+  if (strictReadcheck && warnCount) errors.push("STRICT FAIL: " + warnCount + " warning(s)");
   const report = {
     target: path.resolve(target),
-    aspect,
+    aspect, duration:dur,
     sample_mode: sampleMode,
     readcheck_active: hasReadcheck,
     shots: shotCount,
@@ -410,7 +513,7 @@ try {
     warn_readcheck_issues: warnCount,
     blank_error: blankErr,
     errors,
-    findings: reportRows,
+    findings: reportRows, observed,
   };
   const reportPath = path.join(outDir, "qa_report.json");
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), "utf-8");
@@ -429,12 +532,6 @@ try {
     console.log(`  ... +${hardCount + warnCount - 8} more in qa_report.json & qa_flagged_*.jpg`);
   }
 
-  if (hardCount > 0) {
-    errors.push(`READCHECK HARD FAIL: ${hardCount} blank/cutoff/subtitle-collision issue(s) — inspect qa_flagged_*.jpg!`);
-  }
-  if (strictReadcheck && warnCount > 0) {
-    errors.push(`READCHECK STRICT FAIL: ${warnCount} overlap/safe-margin warning(s)!`);
-  }
   await ctx.close();
 } finally {
   fs.rmSync(framesDir, { recursive: true, force: true });
@@ -442,6 +539,11 @@ try {
   await srv.close();
 }
 
+if (fromTlPath && !timesArg && !errors.length) {
+  execFileSync(resolvePythonBin(), [path.join(SKILL_ROOT, "scripts", "director_check.py"),
+    "--project", path.dirname(path.resolve(fromTlPath)), "--qa-report", path.join(outDir, "qa_report.json")],
+    {stdio:"inherit"});
+}
 console.log(`QA DONE | Errors: ${errors.length}`);
 if (errors.length) {
   console.error(errors.join("\n"));

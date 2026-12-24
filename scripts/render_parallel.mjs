@@ -11,7 +11,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
-import { startStaticServer, SKILL_ROOT, REPO_ROOT } from "../vendor/server.mjs";
+import { startStaticServer, resolvePythonBin, SKILL_ROOT, REPO_ROOT } from "../vendor/server.mjs";
 import { launchHeadlessBrowser, resolveTargetUrl } from "../vendor/browser.mjs";
 
 const getOpt = (args, f, d = null) => {
@@ -112,9 +112,16 @@ async function renderChunk({ browser, baseUrl, urlPath, aspect, fps, idx, t0, t1
       (async () => {
         try {
           for (let i = 0; i < n; i++) {
-            await page.evaluate((s) => window.seekTo(s), (f0 + i) / fps);
+            const frame = await page.evaluate(async ({t, direct, mime, quality, W, H}) => {
+              await window.prepareMedia?.(t);
+              window.seekTo(t);
+              if (!direct) return null;
+              const canvas = document.getElementById("explainer-canvas");
+              if (canvas?.width !== W || canvas?.height !== H) throw new Error("Unexpected capture dimensions");
+              return canvas.toDataURL(mime, quality/100).split(",")[1];
+            }, { t:(f0+i)/fps, direct:args.includes("--canvas"), mime:isPng?"image/png":"image/jpeg", quality, W, H });
             if (fatalErrors.length) throw new Error(`[chunk ${idx}] Runtime error at f=${f0 + i}: ${fatalErrors[0]}`);
-            const buf = await page.screenshot(isPng ? { type: "png" } : { type: "jpeg", quality });
+            const buf = frame ? Buffer.from(frame, "base64") : await page.screenshot(isPng ? { type: "png" } : { type: "jpeg", quality });
             if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
           }
           ff.stdin.end();
@@ -137,6 +144,12 @@ if (!args.length || args.includes("--help")) {
 }
 const target = args[0];
 const projDir = path.dirname(path.resolve(target));
+if (fs.existsSync(path.join(projDir, "timeline_master.json"))) {
+  const report = getOpt(args, "--qa-report", path.join(projDir, "qa", "qa_report.json"));
+  if (!fs.existsSync(report)) throw new Error("Run full timeline QA before rendering.");
+  execFileSync(resolvePythonBin(), [path.join(SKILL_ROOT, "scripts", "director_check.py"),
+    "--project", projDir, "--qa-report", report, "--final"], {stdio:"inherit"});
+}
 const outMp4 = path.resolve(getOpt(args, "--out", "out/final.mp4"));
 const audioPath = getOpt(args, "--audio");
 const aspect = getOpt(args, "--aspect", "16:9");
@@ -155,7 +168,7 @@ const chunksDir = path.resolve(getOpt(args, "--chunks-dir", path.join(path.dirna
 fs.mkdirSync(chunksDir, { recursive: true });
 fs.mkdirSync(path.dirname(outMp4), { recursive: true });
 
-const cacheHash = computeProjectHash(projDir, { aspect, fps, chunkSec, format, quality, crf, preset });
+const cacheHash = computeProjectHash(projDir, { directCanvas: args.includes("--canvas"), aspect, fps, chunkSec, format, quality, crf, preset });
 const resolved = resolveTargetUrl(target, "", REPO_ROOT);
 const srv = await startStaticServer({ rootDir: REPO_ROOT, extraMount: resolved.extraMount, mounts: { "/skill/": SKILL_ROOT } });
 try {
@@ -229,7 +242,7 @@ try {
       }
     }
     if (doConcat && staleIdx.length) {
-      console.warn(`WARN: Concat includes chunk(s) rendered with an older hash: ${staleIdx.join(", ")} (pass --force to re-render all).`);
+      throw new Error(`Concat includes chunk(s) rendered with an older hash: ${staleIdx.join(", ")} (pass --force to re-render all).`);
     }
     if (doConcat) {
       const listFile = path.join(chunksDir, "concat.txt");

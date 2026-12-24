@@ -43,6 +43,22 @@ def load_stereo(path: str, start: float = 0.0, trim: float = None, af: str = Non
             os.unlink(tmp)
 
 
+def music_gain(clip, track):
+    """Optional RMS calibration for the used excerpt. Retain dynamics and peak headroom."""
+    gain = float(track.get("gain", .42))
+    if not len(clip) or not np.isfinite(clip).all() or not np.any(clip):
+        raise ValueError(f"Empty or invalid music excerpt: {track.get('file')}")
+    if "reference_rms_db" not in track:
+        return gain
+    rms = float(np.sqrt(np.mean(np.square(clip), dtype=np.float64)))
+    target = float(track["reference_rms_db"])
+    if not -40 <= target <= -10 or gain < 0:
+        raise ValueError("Invalid music reference or gain")
+    # Use a single trim across the entire passage. No pumping on individual phrases.
+    trim = min(10 ** (target/20) / rms, 10 ** (24/20))
+    return min(gain * trim, .65 / float(np.max(np.abs(clip))))
+
+
 def loop_with_crossfade(clip: np.ndarray, need: int, xfade_sec: float = 3.0) -> np.ndarray:
     if len(clip) == 0:
         return np.zeros((need, 2), dtype=np.float32)
@@ -199,13 +215,16 @@ def main():
         clip = load_stereo(tpath, start=float(tr.get("offset", 0.0)), af=f"lowpass=f={int(tr.get('lowpass', 7200))}")
         need = int(sec_dur * SR)
         clip = loop_with_crossfade(clip, need, xfade_sec=3.0)
+        gain = music_gain(clip, tr)
+        if "reference_rms_db" in tr:
+            print(f"Music {tr['file']} {s0:.1f}..{s1:.1f}s calibrated gain {gain:.3f}")
         fi = min(need // 2, int((xfade if i > 0 else 1.0) * SR))
         fo = min(need // 2, int((xfade if i < len(tracks) - 1 else 2.2) * SR))
         if fi > 1:
             clip[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)[:, None]
         if fo > 1:
             clip[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)[:, None]
-        place(bgm, clip, s0, gain=float(tr.get("gain", 0.42)))
+        place(bgm, clip, s0, gain=gain)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     if args.bgm_only:

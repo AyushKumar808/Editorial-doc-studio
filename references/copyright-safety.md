@@ -3,7 +3,7 @@
 **Single Source of Truth** for licensing & source rules. Practical creator checklist (not legal advice): **YouTube Audio Library** and **Public Domain** carry the lowest automated Content ID risk.
 
 ## 1. Photos (`assets_manifest.json`)
-- **ALLOWED (`fetch_licensed_assets.py`):** Public Domain (`PD`, `PD-old`, `PD-US`, `PD-China`, `PD-India`, `CC0`), `CC BY` (`2.0–4.0`, attribution **required**), `CC BY-SA` (`2.0–4.0`, attribution + license URL **required**), `GODL-India` (credit govt. source), `Unsplash`/`Pexels` (manually logged; never redistribute standalone).
+- **ALLOWED (`fetch_licensed_assets.py`):** Public Domain (`PD`, `PD-old`, `PD-US`, `PD-China`, `PD-India`, `CC0`), `CC BY` (`2.0–4.0`, attribution **required**), `CC BY-SA` (`2.0–4.0`, attribution + license URL **required**), `GODL-India` (credit govt. source), `Unsplash` (manual review), or Pexels via the API after reviewing [license](https://www.pexels.com/license/) and [credit guidance](https://help.pexels.com/hc/en-us/articles/900005851903-How-should-I-give-credit-Can-I-use-your-logo). Credit the creator and link the Pexels page. Check sensitive portrayals, brands and identifiable people. Never redistribute standalone files. For [Openverse images](https://docs.openverse.org/meta/media_properties/api.html), inspect the original landing page, author, reuse terms and license version before approval.
 - **BLOCKED:** Any `NC` (`BY-NC`, `BY-NC-SA`, `BY-NC-ND`), any `ND` (edits/crops violate ND), `Fair use`, `Copyrighted`, `All rights reserved`, `Unknown`, `Permission required`; watermarked agencies (**Getty, Shutterstock, Alamy, iStock, Reuters, AP, AFP, ANI, PTI**); paywalled press graphics (FT/Economist/NYT) or competing YouTube frames.
 
 ## 2. Live Web Screenshots

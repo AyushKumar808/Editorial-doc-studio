@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Copyright-gated real archival photo fetcher (Wikimedia Commons + Wikipedia article API).
+Copyright-gated real archival photo fetcher (Wikipedia, Wikimedia Commons, Openverse Images and Pexels).
 STRICTLY enforces commercial YouTube monetization-safe licenses:
   ALLOW: Public Domain, CC0, CC BY, CC BY-SA, GODL-India
   BLOCK: NC (NonCommercial), ND (NoDerivatives), Fair use, Copyrighted, Unknown, Watermarked agencies
@@ -8,6 +8,9 @@ Writes `assets_manifest.json` (author, license, URL, credit line) + numbered `as
 """
 
 import argparse
+import io
+from pathlib import Path
+from media_review import fingerprint
 import html
 import json
 import os
@@ -52,13 +55,18 @@ def is_safe_license(short_name: str, usage_terms: str = "") -> tuple[bool, str]:
     return False, f"BLOCKED(unverified): {short_name}"
 
 
-def _http_get(url: str, timeout: int = 20, retries: int = 3) -> bytes:
+def _http_get(url: str, timeout: int = 20, retries: int = 3, *, api_key=None) -> bytes:
     last_err = None
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, headers=UA)
+            if api_key:
+                req.add_unredirected_header("Authorization", api_key)
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return r.read()
+                blob = r.read(32 * 1024**2 + 1)
+                if len(blob) > 32 * 1024**2:
+                    raise ValueError("Image or API response larger than 32 MiB")
+                return blob
         except urllib.error.HTTPError as e:
             last_err = e
             if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
@@ -80,8 +88,78 @@ def fetch_json(url: str) -> dict:
     return json.loads(_http_get(url, timeout=20).decode("utf-8"))
 
 
+def _photo_api(mode: str, item: dict) -> list[dict]:
+    """Never send an API key to a result, CDN, redirect or log."""
+    q = item["query"]
+    if mode == "pexels":
+        key = os.environ.get("PEXELS_API_KEY", "").strip()
+        if not key:
+            raise ValueError("Set PEXELS_API_KEY for Pexels, or use openverse_images/commons_search")
+        params = {"query": q, "per_page": 15}
+        if item.get("aspect") in ("landscape", "portrait"):
+            params["orientation"] = item["aspect"]
+        url = "https://api.pexels.com/v1/search?" + urllib.parse.urlencode(params)
+        data = json.loads(_http_get(url, api_key=key))
+        rows = data.get("photos", [])
+    else:
+        params = {"q": q, "page_size": 15, "license": "cc0,pdm,by,by-sa",
+                  "license_type": "commercial,modification"}
+        if item.get("source"):
+            params["source"] = item["source"]
+        rows = fetch_json("https://api.openverse.org/v1/images/?" + urllib.parse.urlencode(params)).get("results", [])
+
+    out = []
+    for row in rows:
+        uid = str(row.get("id") or "")
+        if not uid or item.get("provider_id") and str(item["provider_id"]) != uid:
+            continue
+        w, h = int(row.get("width") or 0), int(row.get("height") or 0)
+        if w and h and not fits(item, w, h):
+            continue
+        if mode == "pexels":
+            src = row.get("src") or {}
+            image = src.get("original") or src.get("large2x") or ""
+            page = row.get("url") or ""
+            if (urllib.parse.urlsplit(image).hostname != "images.pexels.com" or
+                    urllib.parse.urlsplit(page).hostname not in ("www.pexels.com", "pexels.com")):
+                continue
+            title, artist = row.get("alt") or f"Pexels photo {uid}", row.get("photographer")
+            license_name, license_url = "Pexels License", "https://www.pexels.com/license/"
+        else:
+            lic = (row.get("license") or "").lower()
+            if lic not in ("cc0", "pdm", "by", "by-sa") or any(row.get(k) for k in
+                    ("watermarked", "sensitive", "sensitive_image", "removed_from_source", "mature")):
+                continue
+            license_url = row.get("license_url") or ""
+            slug = {"cc0":"publicdomain/zero", "pdm":"publicdomain/mark"}.get(lic, "licenses/" + lic)
+            if not re.match(r"^https?://(?:www\.)?creativecommons\.org/" + slug + r"/\d", license_url):
+                continue
+            version = row.get("license_version") or ""
+            license_name = ({"cc0":"CC0", "pdm":"Public Domain"}.get(lic, "CC " + lic.upper()) + " " + version).strip()
+            title, artist = row.get("title") or "", row.get("creator")
+            page, image = row.get("foreign_landing_url") or "", row.get("url") or ""
+        if not all(u.startswith("https://") and urllib.parse.urlsplit(u).hostname for u in (page, image)):
+            continue
+        if not artist or not title or any(t in title.lower() for t in BAD_TITLE_TOKENS):
+            continue
+        out.append(dict(title=strip_html(title), artist=strip_html(artist), url=image, source_page=page,
+                        provider=mode, provider_id=uid, license=license_name, license_url=license_url, w=w, h=h))
+    return out
+
+
+def fits(item, w, h):
+    if w < int(item.get("min_width", 500)) or h < 320:
+        return False
+    return not (item.get("aspect") == "landscape" and w/h < 1.15 or
+                item.get("aspect") == "portrait" and w/h > 1.05)
+
+
 def fetch_candidates_for_item(item: dict) -> list[dict]:
     mode = item.get("mode", "commons_search")
+    if mode in ("openverse_images", "pexels"):
+        return _photo_api(mode, item)
+    if mode not in ("wikipedia_article", "commons_search"):
+        raise ValueError(f"Unknown image provider: {mode}")
     q = item["query"]
     min_w = int(item.get("min_width", 500))
     out = []
@@ -137,6 +215,7 @@ def fetch_candidates_for_item(item: dict) -> list[dict]:
         artist = strip_html(meta.get("Artist", {}).get("value", "")) or "Wikimedia Commons contributor"
         lic_url = strip_html(meta.get("LicenseUrl", {}).get("value", ""))
         out.append({
+            "provider": mode, "provider_id": str(p.get("pageid", "")),
             "title": title,
             "url": ii.get("thumburl") or ii.get("url"),
             "source_page": "https://commons.wikimedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_")),
@@ -145,41 +224,43 @@ def fetch_candidates_for_item(item: dict) -> list[dict]:
             "license_url": lic_url,
             "artist": artist,
         })
-    return out
-
-
-def download_image(url: str, dst: str):
-    data = _http_get(url, timeout=25)
-    with open(dst, "wb") as f:
-        f.write(data)
-    return len(data)
+    return [c for c in out if not item.get("provider_id") or str(item["provider_id"]) == c["provider_id"]]
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--config", required=True)
-    p.add_argument("--out-dir", required=True)
-    p.add_argument("--manifest", required=True)
-    p.add_argument("--preview", required=True)
+    p.add_argument("--preview-only", action="store_true", help="List matching sources without downloading a photo")
+    p.add_argument("--out-dir")
+    p.add_argument("--manifest")
+    p.add_argument("--preview")
     p.add_argument("--existing-manifest", help="Optional read-only shared manifest to reuse already-fetched metadata without re-downloading")
     p.add_argument("--force", action="store_true", help="Re-download even if asset file already exists locally")
     args = p.parse_args()
 
-    cfg = json.load(open(args.config, "r", encoding="utf-8"))
+    cfg = json.loads(Path(args.config).read_text(encoding="utf-8-sig"))
+    if args.preview_only:
+        for item in cfg["items"]:
+            try:
+                print(json.dumps({"id":item["id"], "candidates":fetch_candidates_for_item(item)}, ensure_ascii=False))
+            except (OSError, ValueError) as exc:
+                raise SystemExit(f"{item['id']}: {exc}")
+        return
+    if not all((args.out_dir, args.manifest, args.preview)):
+        p.error("--out-dir, --manifest and --preview are required for import")
     os.makedirs(args.out_dir, exist_ok=True)
     prev_by_id = {}
-    for mp in [args.manifest, args.existing_manifest]:
+    for mp in [args.existing_manifest, args.manifest]:
         if mp and os.path.exists(mp):
-            try:
-                for a in json.load(open(mp, "r", encoding="utf-8")).get("assets", []):
-                    prev_by_id[a["id"]] = a
-            except Exception:
-                pass
+            for a in json.loads(Path(mp).read_text(encoding="utf-8-sig")).get("assets", []):
+                prev_by_id[a["id"]] = a
     manifest = {"assets": [], "skipped": [], "reused": []}
     preview_items = []
 
     for item in cfg.get("items", []):
         aid = item["id"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", aid):
+            raise SystemExit("Expected simple image id")
         # Rule #1: NEVER re-download if asset already exists locally (unless --force)
         if not args.force:
             existing_file = None
@@ -191,6 +272,11 @@ def main():
             if existing_file:
                 entry = prev_by_id.get(aid)
                 if entry:
+                    if ((entry.get("provider") and entry["provider"] != item.get("mode", "commons_search")) or
+                            item.get("provider_id") and str(item["provider_id"]) != entry.get("provider_id")):
+                        raise SystemExit(f"{aid}: different provider or pinned ID. Select a fresh asset ID.")
+                    if entry.get("file") != os.path.basename(existing_file) or entry.get("sha256") != fingerprint(Path(existing_file)):
+                        raise SystemExit(f"{aid}: stale or unbound metadata. Check source and run media_review.py before reuse.")
                     manifest["assets"].append(entry)
                     manifest["reused"].append(aid)
                     preview_items.append((aid, existing_file, entry.get("license", "REUSED")))
@@ -205,17 +291,27 @@ def main():
                 print(f"[SKIP] {aid} — no license-safe match for '{item['query']}'", flush=True)
                 manifest["skipped"].append({"id": aid, "query": item["query"], "reason": "no license-safe match"})
                 continue
-            pick = cands[0]
-            ext = ".png" if ".png" in pick["url"].lower().split("?")[0] else ".jpg"
+            for pick in cands:
+                try:
+                    blob = _http_get(pick["url"], timeout=25)
+                    with Image.open(io.BytesIO(blob)) as im:
+                        ext = {"JPEG":".jpg", "PNG":".png", "WEBP":".webp"}.get(im.format)
+                        iw, ih = im.size
+                        if not ext or not fits(item, iw, ih):
+                            continue
+                        im.load()
+                    break
+                except (ValueError, OSError, Image.DecompressionBombError):
+                    continue
+            else:
+                raise ValueError("No usable image matched the requested dimensions and format")
             dst = os.path.join(args.out_dir, f"{aid}{ext}")
-            sz = download_image(pick["url"], dst)
-            with Image.open(dst) as im:
-                iw, ih = im.size
+            sz = Path(dst).write_bytes(blob)
             entry = {
-                "id": aid,
+                "id": aid, "provider": pick["provider"], "provider_id": pick["provider_id"],
                 "file": os.path.basename(dst),
                 "w": iw, "h": ih, "kb": round(sz / 1024, 1),
-                "title": pick["title"],
+                "title": pick["title"], "download_url": pick["url"], "sha256": fingerprint(Path(dst)),
                 "artist": pick["artist"],
                 "license": pick["license"],
                 "license_url": pick["license_url"],
@@ -246,8 +342,12 @@ def main():
             sheet.paste(im, (gx + (tw - im.width) // 2, gy + (th - im.height) // 2))
             dr.rectangle([gx, gy, gx + 320, gy + 24], fill=(0, 0, 0))
             dr.text((gx + 6, gy + 5), f"{i+1}. {aid} [{lic[:16]}]", fill=(255, 225, 80))
+        Path(args.preview).parent.mkdir(parents=True, exist_ok=True)
         sheet.save(args.preview, quality=88)
         print(f"Preview saved: {args.preview} ({len(preview_items)} safe assets)")
+
+    if manifest["skipped"]:
+        raise SystemExit("Some requests need replacement or review. See manifest.skipped.")
 
 
 if __name__ == "__main__":

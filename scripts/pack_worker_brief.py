@@ -228,6 +228,13 @@ def main():
         elif row.get("raw_quote"):
             fact_lines.append(f"`{fid}`: {row['raw_quote'][:80]}")
 
+    # Preserve visual memory across chapter boundaries without locking templates.
+    from pathlib import Path
+    recent = []
+    for path in sorted((Path(proj)/"work").glob("*/timeline_ch*.json")):
+        prev = load_json_opt(str(path)) or {}
+        recent.extend(s for s in prev.get("shots", []) if s.get("end", end) <= start)
+    recent.sort(key=lambda s: s["end"])
     lines = [
         f"# Worker Brief · `{ch_id}` (`{mode}` · `{start:.1f}–{end:.1f}s` / `{dur:.1f}s`, offset `{offset:.1f}s`)",
         f"- **Title:** {spine.get('title', os.path.basename(proj))} | **Label:** `{entry.get('label', ch_id.upper())}`",
@@ -256,6 +263,14 @@ def main():
         lines.append(f"- **Avoid repeat:** {entry['avoid_repeat_of_prev']}")
     lines += [
         f"- **Prev chapter:** {prev_state}",
+        "## Director handoff",
+        *[f"- {s['t']}s {s.get('layout')} / {s.get('media_ids')} / FX {[fx.get('id') for fx in s.get('sfx', [])]}" for s in recent[-5:]],
+        "Choose a visual action that explains each new claim. Return to an image only with a changed meaning.",
+        "Check subjects and location against each file. Record media_use. Hold the completed reveal through the spoken value.",
+        "Before drawing, run director_check.py --project <project> --chapter " + ch_id + ". Read references/direction.md.",
+        "Every shot needs direction.takeaway, visual, evidence, reading, motion, sound and connection.",
+        "Plan >=60% externally checked facts and >=60% sampled screen time with prominent sourced media or attributed data.",
+        "Score visible beats with recorded effects. Use scene ambience, intentional pauses and at most one third UI accents.",
         f"- **Existing media IDs (reuse via `--existing-manifest`, don't duplicate):** {', '.join(existing_ids[:30]) or 'none'}"
         + (f" (+{len(existing_ids) - 30} more)" if len(existing_ids) > 30 else ""),
         "",
@@ -286,7 +301,7 @@ def main():
         "",
         "## Required Outputs & 1-Command Self-Check",
         f"- `work/{ch_id}/facts_{ch_id}.json`, `work/{ch_id}/manifest_{ch_id}.json` + `assets_preview_{ch_id}.jpg`, `work/{ch_id}/timeline_{ch_id}.json`, `chapters/{ch_id}.js`",
-        f'- Run: `python "skills/editorial-doc-studio/scripts/validate_chapter.py" --project "{os.path.relpath(proj)}" --chapter {ch_id}`',
+        f'- Run: `python "skills/editorial-doc-studio/scripts/validate_chapter.py" --project "{os.path.relpath(proj)}" --chapter {ch_id} --strict-facts`',
     ]
 
     content = "\n".join(lines) + "\n"

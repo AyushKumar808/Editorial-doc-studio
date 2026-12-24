@@ -499,3 +499,32 @@
 - **Verified & DO NOT:**
   - Verified: `py_compile` clean (`init_project.py`, `fetch_openverse_sfx.py`, `doctor.py`), `doctor.py` → `0 fail | 0 warn`, `git check-ignore` confirmed `uisfx` NOT ignored while `/node_modules/` and `vendor/real-sfx/config.json` ARE ignored.
   - **DO NOT** replace `/node_modules/` with bare `node_modules/` in `.gitignore` (would drop tracked `vendor/real-sfx/vendor/node_modules/uisfx/` MP3s!), **DO NOT** commit `vendor/real-sfx/config.json` or `library_index.json` with machine paths, and **DO NOT** revert `sys.executable` back to `"python"`.
+
+## 30. Editorial review, footage, and audio delivery
+
+- **Problem kya aa rhi thi**
+  - An existing 197 s body edit had 63 shots, images used for unrelated subjects, obstructed type, and credit mismatches. Ten empty "photo" entries could satisfy the placement floor. The SFX verifier could crash on its own integer issue count. Independent checks found 23 timing flags among 105 scored cues in the old 125-cue mix.
+- **Kya kiya**
+  - Added direction notes, recent layout and sound context in worker briefs, an explicit per-use review for each file, provenance checks, timed value/label checks, decimal fixes and a deterministic footage importer. Media and credit changes invalidate review. The checks preserve hand-authored chapter drawing.
+  - Added sampled Canvas draw checks, missing media and placeholder failures, severe obstruction failures, repetition and reading warnings, and mobile previews. New captions default to 46 px and two lines. Added optional Canvas capture, stale chunk rejection and decoded export comparisons.
+  - Added optional music excerpt calibration and controlled dialogue dynamics. Kept the original gain path available. Prevented stale music stems after plan removal. Fixed numeric/list verifier handling, missing cue and mono checks, report persistence, UISFX credits, and source links.
+- **Kyun kiya**
+  - Judge the actual picture, sound and exported file alongside the shot plan. Let an idea develop across a hold without requiring extra flashes or clicks. Leave shot composition and editorial meaning to the director.
+- **Verified & DO NOT**
+  - Eight regression tests passed including a real browser negative control. Faasla passed three chapter checks, 110 picture comparisons at 107 distinct times including 14 displayed-value checks, and full decode of 4729 frames. 1080p24 stereo AAC measured -14.8 LUFS and -1.6 dBTP. 42/42 cues were present, 33 were timing-scored and none failed. The generic sound critic still flags density (4.9/10). The 7.6 second SFX gap retains voice and score.
+  - DO NOT treat signatures as semantic or independent factual verification. Compare each asset and its use, read the charts, and listen to the AAC. Do not pad speech solely to satisfy a density metric. Leave transcription and its API to the separate integration.
+
+## 31. Per-shot directing, external evidence and real-sfx balance
+
+- **Problem kya aa rhi thi**
+  - Earlier edits alternated between 125 effects with frequent repeats and 42 effects dominated by 27 UI sounds. Decisions about evidence, silence and reading time were optional. A placement count alone could not establish how much evidence reached the screen. The user requested the exact original caption behavior.
+- **Kya kiya**
+  - Require seven outcomes per shot in direction. Check the plan before drawing, on validation and merge, then check visible proof, elapsed coverage and current QA inputs before rendering. Added a chapter example with real library IDs.
+  - Added Openverse Images and Pexels photo search, preview, provider ID selection, credit fields and source checks alongside Wikimedia. Added short cited excerpt checks and source credits. Require 60% of distinct displayed fact IDs to have checked visible sources and 60% of sampled film time to contain reviewed prominent media or attributed data.
+  - Target 18-22 accents per active body minute within 16-24. Separate location beds, picture moments and pauses. Limit UI reliance, require a reason for recurring recordings, and review sound masking, speech and resolved coverage. Keep per-round scores and listening excerpts.
+  - Restored the original 28 px template and full drawDocSubtitle behavior from a1cfc3c. Kept the moving footage loader.
+- **Kyun kiya**
+  - Let the editor choose compositions and emotional timing while making those choices testable. Keep visual context and factual sourcing distinct. Deliberate pauses should not trigger filler.
+- **Verified & DO NOT**
+  - 18 tests passed, including missing decision checks, the exact 60% threshold, duplicate samples, stale QA, a browser probe with a visible source, real-sfx command options and image provider filtering. Live Wikipedia, Commons and Openverse searches succeeded. Pexels used a fixture because PEXELS_API_KEY was absent. The bundled mixer resolved five files in plan mode. No new audio or video was rendered.
+  - Do not claim automatic semantic, legal, retention or listening verification. Manually inspect original sources and the final mix. Do not change transcription or captions in this update. Existing projects need decisions and citations before a future rebuild.

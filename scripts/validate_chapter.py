@@ -29,6 +29,8 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from check_pacing import check_chapter, resolve_mode
+from media_review import inspect_asset
+from director_check import check_scenes, check_sound
 
 CATALOG_PATH = os.path.join(SKILL_ROOT, "library", "catalog.json")
 
@@ -47,10 +49,10 @@ def strip_js_comments(src: str) -> str:
 
 
 # Numeric helpers for Fact-Lock Number Auditor (catches $245 -> $250 rounding on medium models!)
-_RAW_NUM_RE = re.compile(r"(?<![A-Za-z_])(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![A-Za-z0-9_])")
+_RAW_NUM_RE = re.compile(r"(?<![A-Za-z_])(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?=(?:[TBMKXtbmkx]\b|[^A-Za-z0-9_]|$))")
 _FORMATTED_STAT_RE = re.compile(
-    r"(?:[$₹€£]\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|\d+(?:\.\d+)?)"
-    r"|(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:%|×|x\b|cr\b|crore\b|lakh\b|lac\b|million\b|billion\b|trillion\b|L\b|B\b|M\b|K\b|k\b)"
+    r"(?:[$₹€£]\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"|(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:%|×|x\b|cr\b|crore\b|lakh\b|lac\b|million\b|billion\b|trillion\b|L\b|B\b|M\b|K\b|k\b)"
     r"|(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?))",
     re.I,
 )
@@ -105,6 +107,12 @@ def audit_facts_and_numbers(proj: str, ch_id: str, st: float, en: float, facts_d
 
     # Load chapter transcript numbers as secondary grounded source
     words_data = load_json_opt(os.path.join(proj, "words.json")) or {}
+    # When a checked script exists, an unrelated recognition error cannot authorize a number.
+    script_path = os.path.join(proj, "work", ch_id, f"script_{ch_id}.txt")
+    if os.path.isfile(script_path):
+        with open(script_path, encoding="utf-8-sig") as f:
+            allowed_nums.update(_extract_all_numbers(f.read()))
+        words_data = {}
     for seg in words_data.get("segments") or []:
         s0, s1 = float(seg.get("start", 0.0)), float(seg.get("end", 0.0))
         if s1 < st or s0 > en:
@@ -273,12 +281,13 @@ def main():
     errs.extend(check_chapter(ch_id, st, en, shots, bridge_sfx, mode))
 
     # 3. Media IDs & SFX existence check
-    known_media = set()
+    known_media = {}
+    checked_media = set()
     for mp in (os.path.join(work_dir, f"manifest_{ch_id}.json"), os.path.join(proj, "assets_manifest.json")):
         md = load_json_opt(mp) or {}
         for a in md.get("assets") or []:
             if a.get("id"):
-                known_media.add(a["id"])
+                known_media.setdefault(a["id"], a)
     assets_dir = os.path.join(proj, "assets")
     disk_media = set()
     if os.path.isdir(assets_dir):
@@ -292,9 +301,16 @@ def main():
         if s1 <= s0:
             bad_shots.append(f"t={s0}..{s1}")
         for mid in sh.get("media_ids") or []:
-            if mid not in known_media:
+            if mid in known_media:
+                if mid not in checked_media:
+                    errs.extend(f"{mid}: {err}" for err in inspect_asset(known_media[mid], assets_dir))
+                    checked_media.add(mid)
+                uses = known_media[mid].get("review", {}).get("uses", [])
+                if not isinstance(uses, list) or sh.get("media_use", {}).get(mid) not in uses:
+                    errs.append(f"Unreviewed use of {mid} at {s0}s. Check subject, geography and period.")
+            else:
                 if mid in disk_media:
-                    warns.append(f"Media '{mid}' exists on disk in assets/ but is missing from manifest_{ch_id}.json")
+                    errs.append(f"Media '{mid}' exists on disk in assets/ but is missing from manifest_{ch_id}.json")
                 else:
                     missing_media.append(mid)
     if bad_shots:
@@ -336,8 +352,20 @@ def main():
 
     # 4. Facts check
     facts_data = load_json_opt(os.path.join(work_dir, f"facts_{ch_id}.json"))
+    decisions, _ = check_scenes(tl, {r["id"]:r for r in (facts_data or {}).get("facts", [])})
+    errs.extend(decisions + check_sound(tl))
+    if args.strict_facts and not facts_data:
+        errs.append("Missing facts sheet. Record an empty facts array for a chapter without claims.")
     if facts_data:
         rows = facts_data.get("facts") or []
+        by_id = {r.get("id"): r for r in rows}
+        for shot in shots:
+            for proof in shot.get("proof", []):
+                row = by_id.get(proof.get("fact_id"))
+                if not row or not _extract_all_numbers(str(proof["value"])).issubset(
+                    _extract_all_numbers(row.get("display") or row.get("display_value") or row.get("raw_quote") or "")
+                ):
+                    errs.append(f"Proof not grounded in named fact: {proof}")
         nc = sum(1 for r in rows if str(r.get("status", "")).lower() != "verified")
         if nc:
             msg = f"facts_{ch_id}.json has {nc}/{len(rows)} NEEDS_CHECK item(s)"
@@ -355,6 +383,8 @@ def main():
                 errs.append(f"JS syntax error in {os.path.basename(js_path)}: {(chk.stderr or chk.stdout).strip()[:180]}")
             with open(js_path, "r", encoding="utf-8-sig") as f:
                 code = strip_js_comments(f.read())
+            if re.search(r"REPLACE WITH|INSERT (TITLE|IMAGE)|LOREM IPSUM|PLACEHOLDER", code, re.I):
+                errs.append(f"{ch_id}: unfinished placeholder in chapter source")
             if not re.search(r"\bexport\s+(?:async\s+)?function\b|\bexport\s+const\b|\bexport\s+default\b", code):
                 errs.append(f"{os.path.basename(js_path)} has no exported chapter draw function")
             if re.search(r"\bMath\.random\s*\(|\bDate\.now\s*\(", code):

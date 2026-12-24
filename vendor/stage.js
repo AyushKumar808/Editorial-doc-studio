@@ -600,12 +600,19 @@ export class ExplainerStage {
       const tick = (nowMs) => {
         if (this._lastWallMs === null) this._lastWallMs = nowMs;
         const dt = Math.min(0.1, (nowMs - this._lastWallMs) / 1000);
-        this._lastWallMs = nowMs;
+        if (!this._decoding) this._lastWallMs = nowMs;
 
         if (this.playing) {
           let nextT = this.currentTime + dt;
           if (nextT >= this.meta.duration) nextT = nextT % this.meta.duration;
-          this.seekTo(nextT);
+          if (window.prepareMedia) {
+            if (!this._decoding) {
+              this._decoding = true;
+              const at = this.currentTime;
+              window.prepareMedia(nextT).then(() => { if (this.playing && this.currentTime === at) this.seekTo(nextT); })
+                .finally(() => { this._decoding = false; });
+            }
+          } else this.seekTo(nextT);
         }
         this._rafId = requestAnimationFrame(tick);
       };
