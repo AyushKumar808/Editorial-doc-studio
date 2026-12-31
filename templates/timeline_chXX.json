@@ -48,7 +48,13 @@
             62.2
           ]
         },
-        "connection": "Follow the ship from the previous scene"
+        "connection": "Follow the ship from the previous scene",
+        "line": "Which path will this box take?",
+        "emotion": "Curiosity about the route",
+        "hierarchy": "Trace the quay before the gate",
+        "focus": "harbor",
+        "movement": "animate",
+        "nonclaim": "An opening question sets up the route"
       },
       "sfx": [
         {
@@ -97,7 +103,13 @@
             68.2
           ]
         },
-        "connection": "The route ends at the first box"
+        "connection": "The route ends at the first box",
+        "line": "Does the label match the manifest?",
+        "emotion": "Tension over a possible mismatch",
+        "hierarchy": "Align the box label with the document",
+        "focus": "manifest",
+        "movement": "animate",
+        "nonclaim": "Question inviting comparison of visible labels"
       },
       "sfx": [
         {
@@ -146,7 +158,18 @@
             74.2
           ]
         },
-        "connection": "Contrast the label with the gate pass"
+        "connection": "Contrast the label with the gate pass",
+        "line": "Who signed the gate pass?",
+        "emotion": "Anticipation of the decision",
+        "hierarchy": "Isolate the signature below the heading",
+        "focus": "gate_pass",
+        "movement": "animate",
+        "nonclaim": "Question introducing a closer inspection",
+        "hero": true,
+        "alternatives": [
+          "Stay on the queue and show the booth in the distance."
+        ],
+        "choice": "Isolating the signature makes the decision tangible."
       },
       "sfx": [
         {
@@ -195,7 +218,13 @@
             80.2
           ]
         },
-        "connection": "The gate becomes a bottleneck"
+        "connection": "The gate becomes a bottleneck",
+        "line": "How long will this line take?",
+        "emotion": "Impatience inside a stationary queue",
+        "hierarchy": "Lead from the waiting driver to the clock",
+        "focus": "queue",
+        "movement": "animate",
+        "nonclaim": "An open question about the wait"
       },
       "sfx": [
         {
@@ -244,7 +273,13 @@
             86.2
           ]
         },
-        "connection": "Pay off the opening route"
+        "connection": "Pay off the opening route",
+        "line": "Where does it go next?",
+        "emotion": "Relief as the route opens",
+        "hierarchy": "Return attention to the road",
+        "focus": "road",
+        "movement": "animate",
+        "nonclaim": "Transition into the following chapter"
       },
       "sfx": [
         {

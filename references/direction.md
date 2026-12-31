@@ -12,11 +12,22 @@ For each narration beat, record the resulting editorial choices in the shot's `d
 6. **Sound** — Would a sound help or would the line land better with a pause? Identify the visible sync points.
 7. **Connection** — What carries over or changes from the prior scene? For the opening, connect to the promise.
 
+See [the production contract](production.md#editing-contract) for chapter handoffs, claims, reading holds and hero options.
+
 Example shot fragment for a scene running from 60 to 66 seconds. All times are absolute seconds except the length of the hold.
 
 ```json
 {
   "direction": {
+    "line": "Nominal GDP measures the whole economy.",
+    "claims": ["gdp_definition"],
+    "emotion": "Curiosity about an everyday payment",
+    "hierarchy": "The bill leads into the city",
+    "focus": "city",
+    "movement": "animate",
+    "hero": true,
+    "alternatives": ["Show a tax ledger from above."],
+    "choice": "A familiar purchase makes the scale change clear.",
     "takeaway": "Nominal GDP measures the whole economy.",
     "visual": "Reveal a bill, then expand to the city behind it.",
     "evidence": {"role":"context","why":"The bill illustrates market prices. The next table establishes the amounts."},
@@ -25,6 +36,8 @@ Example shot fragment for a scene running from 60 to 66 seconds. All times are a
     "sound": {"mode":"accent","why":"Paper meets the desk before the city opens up.","sync":[60.5,62.1]},
     "connection": "Reuse the currency unit from the question as a physical object."
   },
+  "media_ids": ["city"],
+  "media_use": {"city":"Modern city context"},
   "sfx": [
     {"id":"paper_1","t":60.5,"anchor":"peak","gain_db":-10},
     {"id":"swoosh_1","t":62.1,"anchor":"peak","gain_db":-15}
@@ -36,13 +49,13 @@ Use `data` with timed proof, `document` for an actual object or document, `conte
 
 ## External evidence
 
-Use the speaker's script to identify claims. For **each** displayed fact include a unique entry in the chapter facts file and a timed `proof` referencing that ID. Reuse the same ID for repeated displays within a chapter. Use separate entries for different countries, years or measures. A confirmed, current external citation on at least 60% of distinct displayed fact IDs is required across the film. Verify all material claims whenever possible. User-script-only figures never count toward the external total. When the evidence contradicts the voice, record NEEDS_CHECK and resolve the difference. Do not silently change a figure.
+Use the speaker's script to identify claims. For **each** displayed fact include a unique entry in the chapter facts file and a timed `proof` referencing that ID. Reuse the same ID for repeated displays within a chapter. Use separate entries for different countries, years or measures. A confirmed, current external citation on at least 60% of distinct displayed fact IDs is required across the film. Verify all critical claims externally. User-script-only figures never count toward the external total. When the evidence contradicts the voice, record NEEDS_CHECK and resolve the difference. Do not silently change a figure.
 
 For each external fact, inspect the original data table or article, including reporting period, definition, currency and unit. Use the original publisher where possible. Add a `citation` object to the fact row. Set `publisher` to the exact source badge drawn in the shot. Supply a direct public HTTPS `url`, `locator` (table, row, revision or reporting period) and a short verbatim `excerpt` that includes context and value. Set `derived` to true and include `citation.calculation` for derived units or ratios. Choose a stable article revision, static HTML table, text or JSON endpoint. Use a readable original source when a page requires client-side scripts or PDF extraction.
 
-Run `fact_sources.py --facts <chapter-facts.json>` after setting verified status. The checker fetches each public page once per run and matches whitespace-normalized excerpts. It stores the date and a fingerprint of each checked row. Recheck after changing a claim. The check cannot establish meaning, authority or the validity of an arithmetic transformation. Review those separately. Draw each value and publisher via separate stage.drawText calls. Keep the publisher visible at each proof time. Send the link and locator to credits. A Pexels or Openverse image can establish the setting but never validates a statistic.
+Run `fact_sources.py --facts <chapter-facts.json>` after setting verified status. The checker fetches each public page once per run and matches whitespace-normalized excerpts. It stores the date and a fingerprint of each checked row. Recheck after changing a claim. The checker evaluates [supported decimal operations](production.md#evidence-example). Review meaning, authority, units and the choice of operands separately. Draw each value and publisher via separate stage.drawText calls. Keep the publisher visible throughout the reading hold. Send the link and locator to credits. A Pexels or Openverse image can establish the setting but never validates a statistic.
 
-The second 60% check estimates whole-film screen time from equal-duration bins of at most one second per shot. A bin counts once if a reviewed external image/clip covers at least 15% of the frame at adequate opacity, or an externally checked value and its source appear together. The film may use pure illustrations and deliberate pauses in the remaining time. Avoid irrelevant filler. Inspect `qa/evidence_report.json` and review cases where overlays hide underlying draws. Canvas sampling cannot determine subject truth, read text embedded in images, or detect every occlusion. For a source screenshot, repeat critical values as readable attributed callouts.
+The second 60% check estimates whole-film screen time from equal-duration bins of at most one second per shot. A bin counts once if a reviewed external image/clip covers at least 15% of the frame at adequate opacity, or an externally checked value and its source appear together. The film may use pure illustrations and deliberate pauses in the remaining time. Avoid irrelevant filler. Inspect `qa/evidence_report.json` and review cases where overlays hide underlying draws. Canvas sampling cannot determine subject truth, read text embedded in images, or detect every occlusion. For a source screenshot, include an OCR crop of the original value and repeat critical values as readable attributed callouts.
 
 ## Composing the shot
 

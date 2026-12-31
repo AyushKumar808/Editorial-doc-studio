@@ -528,3 +528,18 @@
 - **Verified & DO NOT**
   - 18 tests passed, including missing decision checks, the exact 60% threshold, duplicate samples, stale QA, a browser probe with a visible source, real-sfx command options and image provider filtering. Live Wikipedia, Commons and Openverse searches succeeded. Pexels used a fixture because PEXELS_API_KEY was absent. The bundled mixer resolved five files in plan mode. No new audio or video was rendered.
   - Do not claim automatic semantic, legal, retention or listening verification. Manually inspect original sources and the final mix. Do not change transcription or captions in this update. Existing projects need decisions and citations before a future rebuild.
+
+## 32. Production controller, reviewed releases and bounded chapter context
+
+- **Problem kya aa rhi thi**
+  - An editor could miss a manual check, count an empty fact set, hide evidence behind overlays, reuse stale reports or present an unreviewed mix as a release. Long projects also required rereading too much material.
+- **Kya kiya**
+  - Added plan, prepare, draft, run and status modes. An ordered history binds source inputs, stage results, picture, sound, decoded export, credits and the review packet. The controller requires an independent signature on time-specific chapter observations and dispositions of flagged issues before releasing the checked edition.
+  - Required original script coverage, a question and payoff, seven shot decisions, focal hierarchy, emotion, purposeful animation or hold, chapter-level alternatives and continuity. Added optional deterministic motion tools and a compact handoff with five previous beats.
+  - Required checked critical claims, decimal derivations, both film-wide 60% thresholds, observed source/value holds, pixel contribution and screenshot OCR. Added mix-axis minimums, masking and mono checks, resolved cue coverage, one bounded trim retry and decoded picture comparison. Cache checks include chunk content. Failures write focused repair records.
+- **Kyun kiya**
+  - Keep the same production checks for small and large models while leaving visual composition, rhythm and sound choices to the director. Keep detailed reports on disk and make a wrong or missing approval visible.
+- **Verified & DO NOT**
+  - 32 tests passed. The browser fixture ran compilation, Canvas QA, obscured evidence and cached resume. Network and voice duration were fixtures. Other tests cover 100 chapter handoffs, failed stages, signed review, altered files, source arithmetic, motion math and sound review metadata. Release tests used inert files and temporary keys.
+  - The verifier decoded 4,729 frames of the existing 197.04 second Faasla master, compared 110 samples, measured -14.8 LUFS and -1.6 dBTP. OCR recognized 21.55 in an existing source screenshot. Python, JavaScript, skill metadata and diff checks passed.
+  - No new movie or mix was made. Preserve captions and deferred transcription. Never claim that sampling, scores or a signature prove attentive review, source truth or audience retention. A production reviewer must independently hold the private key. Local checks cannot constrain an operator with control of the code and trust store.

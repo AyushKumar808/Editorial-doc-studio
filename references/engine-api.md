@@ -65,3 +65,13 @@
 
 ## Common `vendor/motion.js` Helpers
 - `clamp(v, min=0, max=1)`, `lerp(a, b, t)`, `smoothstep(e0, e1, x)`, `createRng(seed)`, `noise2D(x, y, seed)` *(returns `[-1, 1]`)*, `withAlpha(hex, a)`, `Easing`, `TAU`
+
+## Optional documentary motion
+
+Import the functions you need from `/skill/scripts/story_motion.mjs`. Draw from absolute time and adapt the layout to `st.safe` and `st.isPortrait`. Keep the final information stable through the reading hold.
+
+- `progress(t, from, to)` gives a clamped smooth reveal. Use `settle(t, start, frequency, damping)` only where a physical object can overshoot.
+- Build `const trace = route([[x0,y0],[x1,y1],[x2,y2]])` once. `trace(u, ctx)` draws the distance travelled and returns the point and heading. Omit the context to position a marker.
+- `bridgeBox(from, to, u)` carries a rectangle with x, y, w, h from a highlighted document cell to the same value on a chart.
+- `bar(value, [min,max], [left,right], u)` returns zero, tip, x and width. All series need the same domain including zero.
+- `camera(ctx, viewport, from, to, u, paint)` moves between two x, y, zoom views. Use a viewport with w and h. `project(point, lens)` uses camera x, y, z, focal, ox, oy and returns null behind the camera.
