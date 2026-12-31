@@ -237,6 +237,7 @@ def main():
     p.add_argument("--js", help="Optional explicit path to chapters/<ch>.js")
     p.add_argument("--skip-js", action="store_true")
     p.add_argument("--strict-facts", action="store_true", help="Fail if any facts_<ch>.json row is still NEEDS_CHECK")
+    p.add_argument("--strict-mood", action="store_true", help="Fail on [MOOD_CLASH] between shot.mood and SFX avoid_moods")
     args = p.parse_args()
 
     proj = os.path.abspath(args.project)
@@ -259,8 +260,9 @@ def main():
     if defaulted:
         warns.append(f"[{ch_id}] omitted 'mode' -> defaulted to 'body'")
 
-    # 1. Spine alignment check
+    # 1. Spine alignment check & genre mode
     spine = load_json_opt(os.path.join(proj, "storyboard_spine.json")) or {}
+    genre = str(spine.get("genre") or "documentary").strip().lower()
     sp_ent = next((c for c in (spine.get("chapters") or []) if c.get("chapter") == ch_id), None)
     if sp_ent:
         if abs(float(sp_ent["start"]) - st) > 0.25 or abs(float(sp_ent["end"]) - en) > 0.25:
@@ -304,24 +306,41 @@ def main():
 
     cat = load_json_opt(CATALOG_PATH) or {}
     db_sfx = {}
+    sfx_meta = {}
     for s in cat.get("sfx") or []:
         fp = os.path.join(SKILL_ROOT, s.get("file", ""))
         db_sfx[s["id"]] = os.path.exists(fp)
+        sfx_meta[s["id"]] = s
 
     missing_sfx = []
     oof_sfx = []
     all_audio_entries = []
     for sh in shots:
+        raw_mood = sh.get("mood")
+        if isinstance(raw_mood, str):
+            shot_moods = {raw_mood.strip().lower()} if raw_mood.strip() else set()
+        elif isinstance(raw_mood, list):
+            shot_moods = {str(m).strip().lower() for m in raw_mood if str(m).strip()}
+        else:
+            shot_moods = set()
+        sh_t = float(sh.get("t", st))
         for s in sh.get("sfx") or []:
-            all_audio_entries.append((float(s.get("t", sh.get("t", st))), s))
+            all_audio_entries.append((float(s.get("t", sh_t)), s, shot_moods, sh_t))
     for s in bridge_sfx + ambient:
-        all_audio_entries.append((float(s.get("t", st)), s))
+        all_audio_entries.append((float(s.get("t", st)), s, set(), float(s.get("t", st))))
 
-    for ts, s in all_audio_entries:
+    for ts, s, shot_moods, sh_t in all_audio_entries:
         if ts < st - 2.0 or ts > en + 2.0:
             oof_sfx.append(f"{s.get('id') or 'pick'}@{ts:.1f}s")
         sid = (s.get("id") or "").strip()
-        if s.get("pick") or sid.startswith(("pick:", "uisfx:")):
+        if sid.startswith("uisfx:"):
+            if genre != "ui_tutorial":
+                errs.append(
+                    f"[UISFX_BANNED] '{sid}' at {ts:.2f}s is blocked in genre='{genre}' — "
+                    f"use real recorded foley from library/sfx/ or fetch via fetch_openverse_sfx.py"
+                )
+            continue
+        if s.get("pick") or sid.startswith("pick:"):
             continue
         if not sid:
             errs.append(f"SFX entry at {ts:.2f}s has neither 'id' nor 'pick'")
@@ -329,6 +348,15 @@ def main():
             missing_sfx.append(sid)
         elif not db_sfx[sid]:
             errs.append(f"DB SFX '{sid}' file missing on disk!")
+        elif shot_moods:
+            avoid = {str(m).strip().lower() for m in (sfx_meta[sid].get("avoid_moods") or [])}
+            clash = sorted(shot_moods & avoid)
+            if clash:
+                msg = (
+                    f"[MOOD_CLASH] shot@{sh_t:.2f}s (mood={','.join(sorted(shot_moods))}) uses '{sid}' "
+                    f"(avoid_moods={','.join(sorted(avoid))})"
+                )
+                (errs if args.strict_mood else warns).append(msg)
     if missing_sfx:
         errs.append(f"Unknown SFX IDs (not in library/catalog.json): {', '.join(sorted(set(missing_sfx)))}")
     if oof_sfx:

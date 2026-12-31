@@ -281,7 +281,7 @@ def main():
         "",
         "## Quick Asset & Engine Cheat-Line *(read `references/engine-api.md` ONLY if you need full opts)*",
         f"- **SFX (`library/`):** {sfx_str}",
-        f"- **Ambient (`ambient[]`):** {amb_str} | Auto-variety: `\"id\": \"pick:whoosh\"` | CC0 UI: `\"uisfx:<name>\"` | DSP: `pitch`, `lowpass`, `pan`, `layers`, `reverse`",
+        f"- **Ambient (`ambient[]`):** {amb_str} | Auto-variety: `\"id\": \"pick:whoosh\"` | NO `uisfx:*` in documentary mode | DSP: `pitch`, `lowpass`, `pan`, `layers`, `reverse`",
         "- **Widgets (`/skill/scripts/doc_engine.js`):** `drawPlate`, `drawCover`, `drawPhotoPrint`, `drawPaperTearWipe`, `drawScreenshotSpotlight`, `drawArchivalTag`, `drawMarkerStrip`, `drawRubberStamp`, `drawHeader`, `drawChapterCard`, `drawWorldMap`/`drawGeoArc`/`drawCityPin`, `drawIsoBar`, `drawLineChart`, `drawCounter`, `drawTimelineRail`, `drawCalloutCircle`/`drawCalloutArrow`, `drawLowerThird`, `drawCutoutParallax`, `evalCameraPath`/`kenBurns`/`withCamera`, `applyColorGrade`, `drawCinemaOverlay`",
         "",
         "## Required Outputs & 1-Command Self-Check",

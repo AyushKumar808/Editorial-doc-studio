@@ -558,3 +558,27 @@
   - **DO NOT** remove `render_parallel.mjs` (stays as Chrome fallback for any DOM/WebGL/CSS3 scene), and **DO NOT** weaken `render_native.mjs`'s `.studio/<run>/silent.mp4` production guard.
   - Full 13-gate `pipeline.py run --workers 4 --renderer native` (`00b30a9ddb23495e92fe43332eb7ac77`) passed all 13/13 gates in **`3m 37s`** (`render`: **`71.9s`**, `23.3×` faster than Chrome's `1,672.0s`!), final with-audio parity vs Chrome `candidate.mp4` (`df9ffe14`): `mean=0.43/255, p95=0.78/255, max=0.95/255`, `-14.0 LUFS / -1.7 dBTP`, `36.42 MB`.
   - Also fixed `studio/sources.py` (`_strip_utm`) so Wikimedia analytics query param differences (`utm_content=thumbnail_unscaled` vs `original`) do not falsely fail `recheck_photo()` on existing manifests while preserving exact scheme/host/path/non-UTM checks.
+
+
+---
+
+## 33. Phase 2 Upgrades — 80/20 Universal SFX Vault, Hard `uisfx` Ban, Mood Gate, BGM Dropouts, Bass Ducking & Audition WAV
+
+- **Problem kya aa rhi thi:**
+  1. `library/sfx/` contained topic-specific `train_1.mp3` (not universal across documentaries) and lacked core universal foley (`stamp_thud`, `folder_drop`, `pencil_scribble`, `wood_knocks`, `mechanism`, `amb_room_tone`, `amb_wind_low`).
+  2. `timeline_to_cues.py` and `validate_chapter.py` allowed synthetic `uisfx:*` sounds in documentaries (`uisfx:studio/forward` and `uisfx:rubber/drop` passed `critique.py` at `9.2–10.0`).
+  3. `library/catalog.json` had no `family`, `mood[]`, or `avoid_moods[]` metadata to catch emotional clashes (e.g., `coin_1` on famine/tragedy shots).
+  4. `bgm_map.json` / `mix_real_audio.py` lacked intentional BGM silence (`dropouts`) and surgical `<150 Hz` bass ducking under impacts (previously forced `220–360 Hz` highpass on `impact_2`).
+  5. No single-track human-ear audition WAV existed to inspect the vault quickly on headphones.
+- **Kya kiya:**
+  - **80/20 Vault Cleanup (`library/sfx/`, `library/catalog.json`, `library/CATALOG.md`):** Deleted topic-specific `train_1.mp3` and removed `train_1` from `library/catalog.json` (0 matches in tracked repo). Kept 17 universal original sounds + added 3 verified CC0 Freesound foley clips from `origin/work-a1cfc3c` (`pencil_scribble`, `wood_knocks`, `mechanism`; excluded topic-specific `chain_lock`/`gate_latch`) + fetched 4 verified CC0 Freesound clips via Openverse (`stamp_thud`, `folder_drop`, `amb_room_tone`, `amb_wind_low`) → **24 universal core sounds**. *(Note: `whoosh_dark` and `boom_soft` missed on first query and Openverse returned `HTTP 401: Unauthorized` on retry — left unadded; no fake fallback.)* Left 20% topic-specific SFX to on-demand per-project fetch.
+  - **Mood Metadata (`library/catalog.json`, `scripts/library_db.py`):** Added `family`, `mood[]`, `avoid_moods[]` to all 24 SFX entries; added `--family`/`--mood`/`--avoid-moods` to `library_db.py add` and updated `CATALOG.md` table.
+  - **Hard `uisfx:*` Ban & Mood-Clash Check (`scripts/build_timeline.py`, `scripts/timeline_to_cues.py`, `scripts/validate_chapter.py`, `scripts/pack_worker_brief.py`, `references/storyboard-schema.md`):** Propagated `genre` (default `"documentary"`) from `storyboard_spine.json` into `audio_plan.json`; hard-blocked `uisfx:*` unless `"genre": "ui_tutorial"`; added `[MOOD_CLASH]` warning (and `--strict-mood` hard fail) in `validate_chapter.py`.
+  - **Emotional Silence & Smart Bass Ducking (`scripts/build_timeline.py`, `scripts/mix_real_audio.py`):** Added `dropouts: [{t0, t1, fade_out, fade_in}]` raised-cosine BGM silence envelope AND constant-RAM linear-phase Hann overlap-add FFT bass ducker (`-7.0 dB` below `150 Hz`, `10ms` attack / `140ms` hold / `380ms` release) under impact/stamp/thud/folder_drop cues — active in both `--bgm-only` (picked up automatically by `real-sfx`) and standalone mix.
+  - **Human Audition Tool (`scripts/audition_sfx.py`, `.gitignore`):** Built comfort-normalized numbered audition WAV + timestamped legend generator (`qa/sfx_audition.wav` + `qa/sfx_audition.txt`; added `/qa/` to `.gitignore`).
+- **Kyun kiya:**
+  - Keeps the permanent vault lean (~80% universal documentary needs) while leaving ~20% topic-specific sounds per project, prevents cheesy UI synths and emotional clashes, gives Nitish/Dhruv-style silence before shock beats, and keeps impact bass warm without muddying BGM.
+- **Verified & DO NOT:**
+  - Verified: `py_compile` clean (7 scripts), `doctor.py --fix` -> `0 fail | 0 warn`, `unittest discover -s tests` -> `21/22` pass (only pre-existing `test_protected_publication` missing `openssl`), `git grep -n "train_1"` -> 0 hits in tracked repo, and 5 focused Phase 2 tests PASS (`uisfx` blocked/allowed, `[UISFX_BANNED]` + `[MOOD_CLASH]` warn/`--strict-mood`, BGM dropout `pre=0.0737 | gap=0.000000 | post=0.0502`, bass ducking `recon_err=2.98e-08 | 80Hz=-7.00dB | 1kHz=0.00dB`, audition WAV `44.87s` `24/24` clips).
+  - Direct audio listen caught 3 honest audition notes to review on headphones: `#24 amb_wind_low` has prominent cicadas/crickets (not pure wind), `#20 mechanism` sounds like a sharp metallic slam/latch, and `#02 impact_2` preview slices `0..1.4s` before peak at `2.17s`.
+  - **DO NOT** re-enable `uisfx:*` in `genre="documentary"`, **DO NOT** bulk-stuff topic-specific sounds (like trains/chains) into `library/sfx/`, and **DO NOT** commit `vendor/real-sfx/{config.json,library_index.json}` or `/qa/`.

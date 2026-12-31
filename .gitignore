@@ -1,5 +1,6 @@
-# Exclude projects folder completely
+# Exclude projects folder & local audition outputs completely
 projects/
+/qa/
 
 # Root Node & local Python virtualenvs (leading slash keeps vendor/real-sfx/vendor/node_modules/uisfx tracked!)
 /node_modules/

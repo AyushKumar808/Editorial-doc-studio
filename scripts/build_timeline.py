@@ -296,14 +296,34 @@ def main():
     hit_list = sorted(hit_times)
     total_dur = max(float(c["end"]) for c in chapters)
 
-    # Load global continuous BGM map
+    # Load global continuous BGM map & optional documentary genre / dropouts
+    spine_path = os.path.join(proj, "storyboard_spine.json")
+    genre = "documentary"
+    if os.path.exists(spine_path):
+        spine_data = json.load(open(spine_path, "r", encoding="utf-8-sig"))
+        raw_genre = str(spine_data.get("genre") or "documentary").strip().lower()
+        genre = raw_genre if raw_genre in ("documentary", "ui_tutorial") else "documentary"
+
     bgm_map_path = os.path.join(proj, "bgm_map.json")
+    dropouts = []
     if os.path.exists(bgm_map_path):
-        bgm_map = json.load(open(bgm_map_path, "r", encoding="utf-8"))
+        bgm_map = json.load(open(bgm_map_path, "r", encoding="utf-8-sig"))
         bgm_tracks = bgm_map.get("bgm_tracks", [])
         crossfade = float(bgm_map.get("crossfade", 2.2))
         duck_db = float(bgm_map.get("duck_db", -10.5))
         total_dur = max(total_dur, float(bgm_map.get("duration", total_dur)))
+        for idx, dp in enumerate(bgm_map.get("dropouts") or []):
+            t0 = float(dp.get("t0", -1.0))
+            t1 = float(dp.get("t1", -1.0))
+            if t1 <= t0 or t0 < 0.0:
+                boundary_warnings.append(f"Ignoring invalid BGM dropout[{idx}]: t0={t0}, t1={t1}")
+                continue
+            dropouts.append({
+                "t0": round(t0, 3),
+                "t1": round(min(total_dur, t1), 3),
+                "fade_out": round(max(0.0, float(dp.get("fade_out", 0.25))), 3),
+                "fade_in": round(max(0.0, float(dp.get("fade_in", 0.40))), 3),
+            })
     else:
         bgm_tracks = [{"file": "db:bgm_tension", "start": 0.0, "end": total_dur, "offset": 0.0, "gain": 0.35, "lowpass": 6800}]
         crossfade, duck_db = 2.2, -10.5
@@ -333,15 +353,18 @@ def main():
     with open(os.path.join(proj, "timeline_master.js"), "w", encoding="utf-8") as f:
         f.write(js_txt)
 
-    # 3. audio_plan.json (global continuous BGM + ALL merged chapter SFX + optional ambient beds!)
+    # 3. audio_plan.json (global continuous BGM + dropouts + ALL merged chapter SFX + optional ambient beds!)
     audio_plan = {
         "duration": round(total_dur, 2),
+        "genre": genre,
         "crossfade": crossfade,
         "duck_db": duck_db,
         "bgm_tracks": bgm_tracks,
         "sfx_dir": "db:sfx",
         "sfx_hits": sfx_hits,
     }
+    if dropouts:
+        audio_plan["dropouts"] = dropouts
     if ambient_beds:
         audio_plan["ambient_beds"] = ambient_beds
     with open(os.path.join(proj, "audio_plan.json"), "w", encoding="utf-8") as f:

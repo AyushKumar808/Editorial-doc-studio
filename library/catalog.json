@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-23",
+  "updated": "2026-12-31",
   "note": "Reusable local PC asset database for editorial-doc-studio. Store ONLY topic-independent reusable assets (BGM, SFX, animation helpers, maps). Do NOT store topic-specific photos or screenshots here — keep those inside projects/<slug>/assets/.",
   "bgm": [
     {
@@ -131,6 +131,9 @@
     {
       "id": "impact_1",
       "file": "library/sfx/impact_1.mp3",
+      "family": "impact",
+      "mood": ["tension", "reveal", "proof", "bureaucracy", "data", "neutral"],
+      "avoid_moods": [],
       "duration_sec": 4.06,
       "kb": 113.2,
       "tags": [
@@ -150,6 +153,9 @@
     {
       "id": "impact_2",
       "file": "library/sfx/impact_2.mp3",
+      "family": "impact",
+      "mood": ["somber", "tension", "reveal", "history", "crisis"],
+      "avoid_moods": ["upbeat", "comedy"],
       "duration_sec": 7.93,
       "kb": 220.2,
       "tags": [
@@ -169,6 +175,9 @@
     {
       "id": "impact_3",
       "file": "library/sfx/impact_3.mp3",
+      "family": "stamp",
+      "mood": ["bureaucracy", "verdict", "proof", "tension", "reveal"],
+      "avoid_moods": ["peaceful", "reflection"],
       "duration_sec": 4.87,
       "kb": 150.8,
       "tags": [
@@ -187,6 +196,9 @@
     {
       "id": "whoosh_1",
       "file": "library/sfx/whoosh_1.mp3",
+      "family": "transition",
+      "mood": ["transition", "neutral", "tension", "reveal", "data"],
+      "avoid_moods": [],
       "duration_sec": 2.32,
       "kb": 70.0,
       "tags": [
@@ -205,6 +217,9 @@
     {
       "id": "whoosh_2",
       "file": "library/sfx/whoosh_2.mp3",
+      "family": "transition",
+      "mood": ["transition", "fast", "data", "neutral"],
+      "avoid_moods": ["famine", "mourning", "casualties"],
       "duration_sec": 1.33,
       "kb": 43.5,
       "tags": [
@@ -223,6 +238,9 @@
     {
       "id": "whoosh_3",
       "file": "library/sfx/whoosh_3.mp3",
+      "family": "transition",
+      "mood": ["transition", "map", "neutral", "data"],
+      "avoid_moods": ["famine", "mourning"],
       "duration_sec": 1.1,
       "kb": 36.1,
       "tags": [
@@ -241,6 +259,9 @@
     {
       "id": "swoosh_1",
       "file": "library/sfx/swoosh_1.mp3",
+      "family": "transition",
+      "mood": ["data", "transition", "neutral"],
+      "avoid_moods": ["tragedy", "famine", "mourning", "partition", "casualties"],
       "duration_sec": 0.78,
       "kb": 26.6,
       "tags": [
@@ -259,6 +280,9 @@
     {
       "id": "paper_1",
       "file": "library/sfx/paper_1.mp3",
+      "family": "paper",
+      "mood": ["archive", "proof", "bureaucracy", "history", "neutral"],
+      "avoid_moods": [],
       "duration_sec": 1.09,
       "kb": 36.3,
       "tags": [
@@ -277,6 +301,9 @@
     {
       "id": "paper_2",
       "file": "library/sfx/paper_2.mp3",
+      "family": "paper",
+      "mood": ["archive", "transition", "reveal", "history"],
+      "avoid_moods": ["mourning"],
       "duration_sec": 0.45,
       "kb": 17.6,
       "tags": [
@@ -295,6 +322,9 @@
     {
       "id": "shutter_1",
       "file": "library/sfx/shutter_1.mp3",
+      "family": "camera",
+      "mood": ["archive", "proof", "history", "neutral"],
+      "avoid_moods": [],
       "duration_sec": 0.63,
       "kb": 17.9,
       "tags": [
@@ -313,6 +343,9 @@
     {
       "id": "shutter_2",
       "file": "library/sfx/shutter_2.mp3",
+      "family": "camera",
+      "mood": ["proof", "data", "archive", "neutral"],
+      "avoid_moods": ["mourning"],
       "duration_sec": 0.35,
       "kb": 14.1,
       "tags": [
@@ -331,6 +364,9 @@
     {
       "id": "riser_1",
       "file": "library/sfx/riser_1.mp3",
+      "family": "riser",
+      "mood": ["tension", "reveal", "crisis"],
+      "avoid_moods": ["mourning", "reflection"],
       "duration_sec": 2.57,
       "kb": 80.9,
       "tags": [
@@ -349,6 +385,9 @@
     {
       "id": "marker_1",
       "file": "library/sfx/marker_1.mp3",
+      "family": "annotation",
+      "mood": ["proof", "data", "archive", "neutral"],
+      "avoid_moods": [],
       "duration_sec": 1.87,
       "kb": 47.9,
       "tags": [
@@ -367,6 +406,9 @@
     {
       "id": "coin_1",
       "file": "library/sfx/coin_1.mp3",
+      "family": "money",
+      "mood": ["economy", "data", "wealth", "reveal"],
+      "avoid_moods": ["tragedy", "famine", "partition", "casualties", "mourning", "disaster"],
       "duration_sec": 1.02,
       "kb": 33.8,
       "tags": [
@@ -386,6 +428,9 @@
     {
       "id": "clock_1",
       "file": "library/sfx/clock_1.mp3",
+      "family": "time",
+      "mood": ["tension", "bureaucracy", "crisis", "waiting", "history"],
+      "avoid_moods": [],
       "duration_sec": 23.01,
       "kb": 548.5,
       "tags": [
@@ -403,26 +448,11 @@
       "source_url": "https://mixkit.co/license/#sfxFree"
     },
     {
-      "id": "train_1",
-      "file": "library/sfx/train_1.mp3",
-      "duration_sec": 5.1,
-      "kb": 154.1,
-      "tags": [
-        "train",
-        "rail",
-        "infrastructure",
-        "transport"
-      ],
-      "gain_hint": 0.34,
-      "max_dur_hint": 2.2,
-      "what_it_is": "Short passing train / rail rumble ambiance.",
-      "when_to_use": "High-speed rail, railway migration, infrastructure & supply-chain movement.",
-      "license": "Mixkit Sound Effects Free License",
-      "source_url": "https://mixkit.co/license/#sfxFree"
-    },
-    {
       "id": "typewriter_1",
       "file": "library/sfx/typewriter_1.mp3",
+      "family": "archive",
+      "mood": ["archive", "history", "proof", "bureaucracy", "neutral"],
+      "avoid_moods": [],
       "duration_sec": 26.31,
       "kb": 887.0,
       "tags": [
@@ -442,6 +472,9 @@
     {
       "id": "amb_city_distant",
       "file": "library/sfx/amb_city_distant.mp3",
+      "family": "ambience",
+      "mood": ["ambience", "urban", "night", "modern", "neutral"],
+      "avoid_moods": ["ancient", "forest", "wilderness"],
       "title": "NightCity-1.wav",
       "artist": "Dr. Macak",
       "duration_sec": 167.59,
@@ -466,6 +499,208 @@
       "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "source_url": "https://freesound.org/people/Dr.%20Macak/sounds/252690",
       "attribution": "NightCity-1.wav by Dr. Macak (CC0 1.0) via openverse:freesound"
+    },
+    {
+      "id": "pencil_scribble",
+      "file": "library/sfx/pencil_scribble.mp3",
+      "family": "annotation",
+      "mood": ["archive", "map", "proof", "data", "neutral"],
+      "avoid_moods": [],
+      "title": "Pencil scribbling",
+      "artist": "indigosierra",
+      "duration_sec": 1.2,
+      "kb": 31.6,
+      "tags": [
+        "pencil",
+        "scribble",
+        "pen",
+        "map",
+        "paper",
+        "annotation"
+      ],
+      "gain_hint": 0.44,
+      "max_dur_hint": 1.0,
+      "what_it_is": "Real pencil scribble / annotation scratch on paper.",
+      "when_to_use": "Hand-drawn map circles, underlines, chart notes, dossier sketches.",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/indigosierra/sounds/82610/",
+      "attribution": "indigosierra / Freesound (CC0 1.0)"
+    },
+    {
+      "id": "wood_knocks",
+      "file": "library/sfx/wood_knocks.mp3",
+      "family": "foley",
+      "mood": ["archive", "history", "reveal", "bureaucracy", "neutral"],
+      "avoid_moods": [],
+      "title": "Wood knocks",
+      "artist": "RutgerMuller",
+      "duration_sec": 2.44,
+      "kb": 60.6,
+      "tags": [
+        "wood",
+        "knock",
+        "tap",
+        "stamp",
+        "date",
+        "beat"
+      ],
+      "gain_hint": 0.44,
+      "max_dur_hint": 1.0,
+      "what_it_is": "Warm natural wooden knock / table tap foley.",
+      "when_to_use": "Date reveals, chapter beats, wooden stamp accents, subtle chart ticks.",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/RutgerMuller/sounds/103998/",
+      "attribution": "RutgerMuller / Freesound (CC0 1.0)"
+    },
+    {
+      "id": "mechanism",
+      "file": "library/sfx/mechanism.mp3",
+      "family": "foley",
+      "mood": ["bureaucracy", "data", "history", "tension", "neutral"],
+      "avoid_moods": ["mourning", "reflection"],
+      "title": "MECH009",
+      "artist": "mitchelk",
+      "duration_sec": 1.0,
+      "kb": 19.9,
+      "tags": [
+        "mechanical",
+        "click",
+        "snap",
+        "latch",
+        "transition",
+        "timeline"
+      ],
+      "gain_hint": 0.44,
+      "max_dur_hint": 1.0,
+      "what_it_is": "Crisp real mechanical latch / click movement.",
+      "when_to_use": "Timeline transitions, bureaucratic/institutional mechanisms, infographic snaps.",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/mitchelk/sounds/136768/",
+      "attribution": "mitchelk / Freesound (CC0 1.0)"
+    },
+    {
+      "id": "stamp_thud",
+      "file": "library/sfx/stamp_thud.mp3",
+      "family": "stamp",
+      "mood": ["bureaucracy", "verdict", "proof", "archive", "history"],
+      "avoid_moods": ["mourning"],
+      "title": "es-stamp.wav",
+      "artist": "eddies2000",
+      "duration_sec": 5.23,
+      "kb": 130.3,
+      "tags": [
+        "datestamp",
+        "foley",
+        "ink",
+        "paper",
+        "rubber",
+        "signature",
+        "stamp",
+        "stamping"
+      ],
+      "gain_hint": 0.4,
+      "max_dur_hint": 2.0,
+      "what_it_is": "Real rubber-stamp ink thud foley (es-stamp.wav, by eddies2000).",
+      "when_to_use": "Verdict stamps (CLOSED, PENDING, APPROVED), document certification, official notices.",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/eddies2000/sounds/448474",
+      "attribution": "es-stamp.wav by eddies2000 (CC0 1.0) via openverse:freesound"
+    },
+    {
+      "id": "folder_drop",
+      "file": "library/sfx/folder_drop.mp3",
+      "family": "foley",
+      "mood": ["bureaucracy", "proof", "archive", "tension", "verdict"],
+      "avoid_moods": ["peaceful"],
+      "title": "HeavyObjectsFalling.wav",
+      "artist": "wilhellboy",
+      "duration_sec": 0.77,
+      "kb": 20.7,
+      "tags": [
+        "book",
+        "clatter",
+        "desk",
+        "drop",
+        "dull",
+        "foley",
+        "heavy",
+        "thump",
+        "thunk"
+      ],
+      "gain_hint": 0.4,
+      "max_dur_hint": 0.77,
+      "what_it_is": "Heavy folder/book drop thump onto desk (HeavyObjectsFalling.wav, by wilhellboy).",
+      "when_to_use": "Dossier drops, thick report/file slams, evidence reveals, case-file openings.",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/wilhellboy/sounds/351374",
+      "attribution": "HeavyObjectsFalling.wav by wilhellboy (CC0 1.0) via openverse:freesound"
+    },
+    {
+      "id": "amb_room_tone",
+      "file": "library/sfx/amb_room_tone.mp3",
+      "family": "ambience",
+      "mood": ["ambience", "somber", "archive", "tension", "neutral"],
+      "avoid_moods": [],
+      "title": "Quiet room tone captured from a small sized kitchen",
+      "artist": "jmbphilmes",
+      "duration_sec": 284.34,
+      "kb": 6264.6,
+      "tags": [
+        "AB",
+        "BG",
+        "RT",
+        "ambiance",
+        "ambient",
+        "atmosphere",
+        "background",
+        "background-noise",
+        "cinema",
+        "quiet"
+      ],
+      "gain_hint": 0.22,
+      "max_dur_hint": 30.0,
+      "what_it_is": "Quiet indoor room tone bed (small kitchen capture, by jmbphilmes).",
+      "when_to_use": "Subtle bed under dramatic pauses, BGM emotional dropouts, archival office/indoor narration.",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/jmbphilmes/sounds/129443",
+      "attribution": "Quiet room tone captured from a small sized kitchen by jmbphilmes (CC0 1.0) via openverse:freesound"
+    },
+    {
+      "id": "amb_wind_low",
+      "file": "library/sfx/amb_wind_low.mp3",
+      "family": "ambience",
+      "mood": ["ambience", "somber", "history", "calm", "nature", "neutral"],
+      "avoid_moods": ["fast", "industrial"],
+      "title": "Countryside",
+      "artist": "brunoboselli",
+      "duration_sec": 58.0,
+      "kb": 1271.5,
+      "tags": [
+        "ambiance",
+        "ambience",
+        "ambient",
+        "america",
+        "area",
+        "birds",
+        "calm",
+        "cicadas",
+        "soft",
+        "wind"
+      ],
+      "gain_hint": 0.22,
+      "max_dur_hint": 30.0,
+      "what_it_is": "Low soft countryside/wind outdoor ambience (note: subtle birds/cicadas — audition first; by brunoboselli).",
+      "when_to_use": "Calm outdoor/rural/historical reflection beds, landscape establishing shots.",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/brunoboselli/sounds/458113",
+      "attribution": "Countryside by brunoboselli (CC0 1.0) via openverse:freesound"
     }
   ],
   "animations": [

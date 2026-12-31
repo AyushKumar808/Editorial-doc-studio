@@ -69,13 +69,15 @@ def rebuild_md(cat: dict = None):
     lines += [
         "",
         "## 2. SFX (`library/sfx/` — `sfx_dir: \"db:sfx\"`)",
-        "| ID | Dur | Tags | Gain/Max | Use |",
-        "| :--- | :---: | :--- | :---: | :--- |",
+        "| ID | Dur | Family | Mood | Avoid | Gain/Max | Use |",
+        "| :--- | :---: | :--- | :--- | :--- | :---: | :--- |",
     ]
     for s in cat.get("sfx", []):
-        tags = ", ".join(s.get("tags", []))
+        fam = s.get("family", "-")
+        mood = ", ".join(s.get("mood", [])) or "-"
+        avoid = ", ".join(s.get("avoid_moods", [])) or "-"
         gm = f"`{s.get('gain_hint', 0.42)}` / `{s.get('max_dur_hint', 1.0)}s`"
-        lines.append(f"| `{s['id']}` | {s['duration_sec']}s | {tags} | {gm} | {s['when_to_use']} |")
+        lines.append(f"| `{s['id']}` | {s['duration_sec']}s | {fam} | {mood} | {avoid} | {gm} | {s['when_to_use']} |")
 
     lines += [
         "",
@@ -160,6 +162,9 @@ def cmd_add(args):
         entry = {
             "id": args.id,
             "file": rel,
+            "family": args.family or "foley",
+            "mood": [x.strip() for x in (args.mood or "").split(",") if x.strip()] or ["neutral"],
+            "avoid_moods": [x.strip() for x in (args.avoid_moods or "").split(",") if x.strip()],
             "title": args.title or args.id,
             "artist": args.artist or "Unknown",
             "duration_sec": dur,
@@ -180,6 +185,9 @@ def cmd_add(args):
         entry = {
             "id": args.id,
             "file": rel,
+            "family": args.family or "foley",
+            "mood": [x.strip() for x in (args.mood or "").split(",") if x.strip()] or ["neutral"],
+            "avoid_moods": [x.strip() for x in (args.avoid_moods or "").split(",") if x.strip()],
             "title": args.title or args.id,
             "artist": args.artist or "Unknown",
             "duration_sec": dur,
@@ -282,6 +290,8 @@ def main():
     ap.add_argument("--title")
     ap.add_argument("--artist")
     ap.add_argument("--mood")
+    ap.add_argument("--avoid-moods")
+    ap.add_argument("--family")
     ap.add_argument("--energy")
     ap.add_argument("--tags")
     ap.add_argument("--gain", type=float)

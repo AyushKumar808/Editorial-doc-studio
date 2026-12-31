@@ -31,14 +31,18 @@ Auto-writes pixel-exact `<id>.targets.json` + merged `targets.json` (`Range.getC
   "duck_db": -10.5,
   "bgm_tracks": [
     { "file": "db:bgm_tension", "start": 0.0, "end": 120.0, "offset": 0.0, "gain": 0.35, "lowpass": 6800 }
+  ],
+  "dropouts": [
+    { "t0": 56.4, "t1": 57.6, "fade_out": 0.25, "fade_in": 0.40 }
   ]
 }
 ```
+Optional `dropouts[]` applies smooth raised-cosine emotional silence on BGM across `[t0, t1]` (fading out `[t0 - fade_out, t0]` and fading back in `[t1, t1 + fade_in]`). Set `"genre": "documentary"` (default) in `storyboard_spine.json`; `"uisfx:*"` is hard-blocked unless `"genre": "ui_tutorial"`.
 
 ## 4. `work/chXX/timeline_chXX.json` → `check_pacing.py` & `build_timeline.py`
 - Required per chapter: `chapter`, `mode` (`"body"` default; `"hook"` only for true opening trailer), `start`, `end`, `label`, `shots[]`, optional `full_video_offset`, `bridge_sfx[]`, `ambient[]`.
-- Per shot: `{ "t", "end", "kind", "layout", "media_ids": [], "flash": false, "shake": false, "beats": [], "sfx": [{ "id": "whoosh_1", "gain": 0.36, "max_dur": 0.8 }] }`. (See `templates/timeline_chXX.json`.)
-- `real-sfx` powers inside `sfx[]`/`bridge_sfx[]`: use `"id": "pick:whoosh"` (or `"pick": {"role":"whoosh","dark":true}`) for auto variety, `"id": "uisfx:<name>"`, and optional `role`, `anchor`, `pitch`, `lowpass`, `highpass`, `pan`, `reverse`, `fade_in`, `fade_out`, `loop_to`, `fit_dur`, `layers`, `gain_db`.
+- Per shot: `{ "t", "end", "kind", "layout", "mood": "archive", "media_ids": [], "flash": false, "shake": false, "beats": [], "sfx": [{ "id": "whoosh_1", "gain": 0.36, "max_dur": 0.8 }] }`. (Optional `"mood"` lets `validate_chapter.py` warn on `[MOOD_CLASH]`; see `templates/timeline_chXX.json`.)
+- `real-sfx` powers inside `sfx[]`/`bridge_sfx[]`: use `"id": "pick:whoosh"` (or `"pick": {"role":"whoosh","dark":true}`) for auto variety and optional `role`, `anchor`, `pitch`, `lowpass`, `highpass`, `pan`, `reverse`, `fade_in`, `fade_out`, `loop_to`, `fit_dur`, `layers`, `gain_db`. (`"id": "uisfx:<name>"` is hard-blocked in `"genre": "documentary"`, allowed only in `"genre": "ui_tutorial"`.)
 - Optional `ambient[]`: `[{ "id": "amb_city_distant" | "pick:ambience", "t": 60, "end": 120, "gain_db": -15, "lowpass": 4200 }]` (auto `loop_to`, fades, `role: "ambience"`).
 
 ## 5. `audio_plan.json` (auto-generated) → `timeline_to_cues.py` / `mix_real_audio.py`

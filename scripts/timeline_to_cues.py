@@ -113,7 +113,7 @@ def find_sfx_file(sfx_id: str, cat_map: dict) -> tuple[str | None, list[str]]:
     return None, []
 
 
-def build_cue(hit: dict, cat_map: dict, repeat_counts: dict, auto_vary: bool, is_ambient: bool = False) -> tuple[dict | None, str | None]:
+def build_cue(hit: dict, cat_map: dict, repeat_counts: dict, auto_vary: bool, is_ambient: bool = False, genre: str = "documentary") -> tuple[dict | None, str | None]:
     t = round(float(hit["t"]), 3)
     sid = (hit.get("sfx") or "").strip()
     pick_spec = hit.get("pick")
@@ -152,6 +152,13 @@ def build_cue(hit: dict, cat_map: dict, repeat_counts: dict, auto_vary: bool, is
         role = role or p_role
         anchor = anchor or ("start" if is_ambient else None)
     elif sid.startswith("uisfx:"):
+        norm_genre = (genre or "documentary").strip().lower()
+        if norm_genre != "ui_tutorial":
+            raise ValueError(
+                f"BLOCKED uisfx cue '{sid}' at {t:.2f}s — synthetic UI sounds are banned in genre='{norm_genre}'. "
+                f"Use real recorded foley from library/sfx/ or fetch via scripts/fetch_openverse_sfx.py. "
+                f"(Set \"genre\": \"ui_tutorial\" in storyboard_spine.json only for software/UI tutorials.)"
+            )
         spec = sid[6:]
         pack, name = (spec.split("/", 1) if "/" in spec else (hit.get("pack"), spec))
         cue["uisfx"] = name
@@ -381,20 +388,31 @@ def main():
     missing = []
     repeat_counts = {}
     auto_vary = not args.no_auto_vary
+    genre = str(plan.get("genre") or "").strip().lower()
+    if not genre:
+        spine_path = os.path.join(proj, "storyboard_spine.json")
+        if os.path.exists(spine_path):
+            with open(spine_path, "r", encoding="utf-8-sig") as sf:
+                genre = str(json.load(sf).get("genre") or "documentary").strip().lower()
+        else:
+            genre = "documentary"
 
-    for hit in plan.get("sfx_hits") or []:
-        c, miss = build_cue(hit, cat_map, repeat_counts, auto_vary=auto_vary, is_ambient=False)
-        if miss:
-            missing.append(miss)
-        elif c:
-            cues.append(c)
+    try:
+        for hit in plan.get("sfx_hits") or []:
+            c, miss = build_cue(hit, cat_map, repeat_counts, auto_vary=auto_vary, is_ambient=False, genre=genre)
+            if miss:
+                missing.append(miss)
+            elif c:
+                cues.append(c)
 
-    for ab in plan.get("ambient_beds") or []:
-        c, miss = build_cue(ab, cat_map, repeat_counts, auto_vary=False, is_ambient=True)
-        if miss:
-            missing.append(miss)
-        elif c:
-            cues.append(c)
+        for ab in plan.get("ambient_beds") or []:
+            c, miss = build_cue(ab, cat_map, repeat_counts, auto_vary=False, is_ambient=True, genre=genre)
+            if miss:
+                missing.append(miss)
+            elif c:
+                cues.append(c)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
 
     if missing:
         uniq = sorted(set(missing))

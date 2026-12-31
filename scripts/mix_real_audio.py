@@ -111,6 +111,147 @@ def duck_env(voice: np.ndarray, total_n: int, duck_db: float = -10.0) -> np.ndar
     return env
 
 
+def apply_dropouts(bgm: np.ndarray, dropouts: list[dict]) -> int:
+    """Apply smooth raised-cosine emotional silence windows on BGM (silent across [t0, t1])."""
+    n = len(bgm)
+    if n == 0 or not dropouts:
+        return 0
+    dur = n / SR
+    global_env = np.ones(n, dtype=np.float32)
+    applied = 0
+    for dp in dropouts:
+        try:
+            t0 = max(0.0, float(dp.get("t0", -1.0)))
+            t1 = min(dur, float(dp.get("t1", -1.0)))
+            fo = max(0.0, float(dp.get("fade_out", 0.25)))
+            fi = max(0.0, float(dp.get("fade_in", 0.40)))
+        except (TypeError, ValueError):
+            continue
+        if t1 <= t0:
+            continue
+        env = np.ones(n, dtype=np.float32)
+        i0, i1 = int(round(t0 * SR)), int(round(t1 * SR))
+        env[i0:i1] = 0.0
+        if fo > 0.0 and i0 > 0:
+            fs = max(0, int(round((t0 - fo) * SR)))
+            m = i0 - fs
+            if m > 0:
+                x = np.linspace(0.0, 1.0, m, dtype=np.float32)
+                env[fs:i0] = 0.5 * (1.0 + np.cos(math.pi * x))
+        if fi > 0.0 and i1 < n:
+            fe = min(n, int(round((t1 + fi) * SR)))
+            m = fe - i1
+            if m > 0:
+                x = np.linspace(0.0, 1.0, m, dtype=np.float32)
+                env[i1:fe] = 0.5 * (1.0 - np.cos(math.pi * x))
+        global_env = np.minimum(global_env, env)
+        applied += 1
+    if applied:
+        bgm *= global_env[:, None]
+    return applied
+
+
+_IMPACT_KEYS = ("impact", "hit", "thud", "stamp", "boom", "slam", "folder_drop")
+_NON_IMPACT_KEYS = ("amb_", "whoosh", "swoosh", "paper", "shutter", "coin", "marker", "pencil", "typewriter", "clock", "riser")
+
+
+def _find_impact_times(sfx_hits: list[dict], cat_sfx_meta: dict) -> list[float]:
+    times = []
+    for h in sfx_hits or []:
+        sid = str(h.get("sfx") or h.get("id") or "").strip().lower()
+        role = str(h.get("role") or "").strip().lower()
+        meta = cat_sfx_meta.get(sid) or {}
+        fam = str(meta.get("family") or "").strip().lower()
+        is_hit = False
+        if role == "hit" or fam in ("impact", "stamp"):
+            is_hit = True
+        elif sid and not any(k in sid for k in _NON_IMPACT_KEYS):
+            if any(k in sid for k in _IMPACT_KEYS):
+                is_hit = True
+        if is_hit:
+            try:
+                times.append(float(h["t"]))
+            except (KeyError, TypeError, ValueError):
+                pass
+    return sorted(times)
+
+
+def _split_low_high_ola(audio: np.ndarray, cutoff_hz: float = 150.0, trans_hz: float = 35.0) -> tuple[np.ndarray, np.ndarray]:
+    """Constant-RAM linear-phase Hann overlap-add FFT crossover (low + high == audio)."""
+    n = len(audio)
+    if n == 0:
+        return audio.copy(), audio.copy()
+    block = 16384
+    hop = block // 2
+    # Periodic Hann with 50% overlap satisfies w[i] + w[i + hop] == 1.0 identically (zero synthesis window!).
+    win = (0.5 - 0.5 * np.cos(2.0 * math.pi * np.arange(block, dtype=np.float32) / block))[:, None]
+    freqs = np.fft.rfftfreq(block, d=1.0 / SR).astype(np.float32)
+    f_lo = max(10.0, cutoff_hz - trans_hz)
+    f_hi = cutoff_hz + trans_hz
+    mask = np.zeros_like(freqs)
+    mask[freqs <= f_lo] = 1.0
+    mid = (freqs > f_lo) & (freqs < f_hi)
+    mask[mid] = 0.5 * (1.0 + np.cos(math.pi * (freqs[mid] - f_lo) / (f_hi - f_lo)))
+    mask = mask[:, None]
+
+    pad_end = (math.ceil((n + hop) / hop) * hop + hop) - n
+    padded = np.pad(audio, ((hop, pad_end), (0, 0)), mode="constant")
+    low_out = np.zeros_like(padded)
+    for pos in range(0, len(padded) - block + 1, hop):
+        seg = padded[pos : pos + block] * win
+        spec = np.fft.rfft(seg, axis=0)
+        low_seg = np.fft.irfft(spec * mask, n=block, axis=0).astype(np.float32)
+        low_out[pos : pos + block] += low_seg
+    low = low_out[hop : hop + n]
+    high = audio - low
+    return low, high
+
+
+def apply_impact_bass_duck(
+    bgm: np.ndarray,
+    sfx_hits: list[dict],
+    cat_sfx_meta: dict,
+    duck_db: float = -7.0,
+    cutoff_hz: float = 150.0,
+    attack_sec: float = 0.010,
+    hold_sec: float = 0.140,
+    release_sec: float = 0.380,
+) -> int:
+    """Gently duck ONLY BGM low frequencies (<150 Hz) under impact/stamp/thud hits."""
+    hit_times = _find_impact_times(sfx_hits, cat_sfx_meta)
+    n = len(bgm)
+    if not hit_times or n == 0:
+        return 0
+    dur = n / SR
+    duck_gain = float(10.0 ** (duck_db / 20.0))
+    env = np.ones(n, dtype=np.float32)
+    applied = 0
+    for ht in hit_times:
+        if ht < -release_sec or ht > dur + attack_sec:
+            continue
+        t_att = max(0.0, ht - attack_sec)
+        t_h0 = max(0.0, ht)
+        t_h1 = min(dur, ht + hold_sec)
+        t_rel = min(dur, ht + hold_sec + release_sec)
+        cur = np.ones(n, dtype=np.float32)
+        ia, ih0, ih1, ir = int(round(t_att * SR)), int(round(t_h0 * SR)), int(round(t_h1 * SR)), int(round(t_rel * SR))
+        if ih1 > ih0:
+            cur[ih0:ih1] = duck_gain
+        if ih0 > ia:
+            x = np.linspace(0.0, 1.0, ih0 - ia, dtype=np.float32)
+            cur[ia:ih0] = duck_gain + (1.0 - duck_gain) * 0.5 * (1.0 + np.cos(math.pi * x))
+        if ir > ih1:
+            x = np.linspace(0.0, 1.0, ir - ih1, dtype=np.float32)
+            cur[ih1:ir] = duck_gain + (1.0 - duck_gain) * 0.5 * (1.0 - np.cos(math.pi * x))
+        env = np.minimum(env, cur)
+        applied += 1
+    if not applied:
+        return 0
+    low, high = _split_low_high_ola(bgm, cutoff_hz=cutoff_hz)
+    bgm[:] = high + low * env[:, None]
+    return applied
+
+
 def write_wav_s16(path: str, buf: np.ndarray):
     pcm = (np.clip(buf, -0.99, 0.99) * 32767.0).astype(np.int16)
     with wave.open(path, "wb") as wf:
@@ -160,11 +301,14 @@ def main():
     skill_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     lib_dir = os.path.join(skill_root, "library")
     lib_catalog = {}
+    cat_sfx_meta = {}
     cat_path = os.path.join(lib_dir, "catalog.json")
     if os.path.exists(cat_path):
         raw_cat = json.load(open(cat_path, "r", encoding="utf-8"))
         for b in raw_cat.get("bgm", []):
             lib_catalog[b["id"]] = os.path.join(skill_root, b["file"])
+        for s in raw_cat.get("sfx", []):
+            cat_sfx_meta[s["id"]] = s
 
     def resolve_bgm(spec: str) -> str:
         if spec.startswith("db:"):
@@ -207,10 +351,13 @@ def main():
             clip[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)[:, None]
         place(bgm, clip, s0, gain=float(tr.get("gain", 0.42)))
 
+    n_drop = apply_dropouts(bgm, plan.get("dropouts") or [])
+    n_bduck = apply_impact_bass_duck(bgm, plan.get("sfx_hits") or [], cat_sfx_meta)
+
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     if args.bgm_only:
         write_wav_s16(args.out, bgm)
-        print(f"BGM STEM DONE: {args.out} ({os.path.getsize(args.out)/1024/1024:.1f} MB, dur={dur:.2f}s)")
+        print(f"BGM STEM DONE: {args.out} ({os.path.getsize(args.out)/1024/1024:.1f} MB, dur={dur:.2f}s, dropouts={n_drop}, bass_ducks={n_bduck})")
         return
 
     bgm *= duck_env(voice, total_n, duck_db=float(plan.get("duck_db", -10.0)))[:, None]
