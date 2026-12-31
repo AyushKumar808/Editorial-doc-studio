@@ -43,6 +43,9 @@ def inspect_asset(row, folder):
         errors.append("Missing or stale visual/source review")
     if any(not str(row.get(k) or "").strip() for k in ("title", "artist", "license", "source_page")):
         errors.append("Incomplete attribution")
+    from fetch_licensed_assets import is_safe_license
+    if row.get("provider") != "pexels" and not is_safe_license(str(row.get("license") or ""))[0]:
+        errors.append("Review the source license and permitted reuse")
     title = str(row.get("title") or "")
     if row.get("provider") == "pexels":
         from urllib.parse import urlsplit

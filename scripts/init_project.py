@@ -100,6 +100,7 @@ def main():
                 "full_video_offset": args.offset,
                 "label": "CH 00 · OPENING HOOK" if args.mode == "hook" else "CH 00 · BODY SEGMENT",
                 "arc_role": "REPLACE: Role of this chapter in the full story arc",
+                "turn": "", "payoff": "", "handoff": "", "from_previous": None,
                 "opening_plate": "charcoal",
                 "closing_plate": "charcoal",
                 "hero_style": "hook_montage" if args.mode == "hook" else "editorial_data_story",
@@ -107,6 +108,7 @@ def main():
         ],
     }, indent=2) + "\n")
 
+    write_if_missing("work/ch00/manifest_ch00.json", '{"assets":[]}\n')
     # Starter work/ch00/timeline_ch00.json + compile timeline_master.js & audio_plan.json immediately!
     write_if_missing(os.path.join("work", "ch00", "timeline_ch00.json"), json.dumps({
         "chapter": "ch00",
@@ -116,7 +118,13 @@ def main():
         "full_video_offset": args.offset,
         "label": "CH 00 · OPENING HOOK" if args.mode == "hook" else "CH 00 · BODY SEGMENT",
         "shots": [
-            {"t": 0.0, "end": min(dur, 5.5), "kind": "map", "layout": "slate_map", "media_ids": [], "flash": False, "shake": False, "sfx": [{"id": "whoosh_1", "gain": 0.36, "max_dur": 0.8}]}
+            {"t": 0.0, "end": min(dur, 5.5), "kind": "map", "layout": "slate_map",
+             "direction": {"line": "", "takeaway": "", "visual": "", "motion": "", "movement": "",
+                           "emotion": "", "hierarchy": "", "focus": "", "connection": "", "claims": [],
+                           "evidence": {"role": "", "why": ""}, "reading": {"ready": 0, "hold": 0, "words": 0},
+                           "sound": {"mode": "", "why": "", "sync": []},
+                           "hero": True, "alternatives": [], "choice": ""},
+             "proof": [], "media_ids": [], "flash": False, "shake": False, "sfx": [{"id": "whoosh_1", "gain": 0.36, "max_dur": 0.8}]}
         ],
         "bridge_sfx": [],
     }, indent=2) + "\n")

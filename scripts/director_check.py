@@ -8,6 +8,7 @@ import re
 
 from fact_sources import checked, check_url, normalize
 from media_review import inspect_asset
+from story_review import GENERIC, editorial_plan
 
 
 def read(path, default=None):
@@ -17,7 +18,7 @@ def read(path, default=None):
 
 
 def prose(s):
-    return (isinstance(s, str) and len(s.strip()) >= 8 and
+    return (isinstance(s, str) and len(s.strip()) >= 8 and not GENERIC.search(s) and
             not re.search(r"\b(todo|tbd|placeholder|lorem ipsum|replace me)\b", s, re.I))
 
 
@@ -138,6 +139,8 @@ def plan(project, chapters, *, complete=True):
                 if checked(local.get(key, {})):
                     verified.add(key)
     if complete:
+        if not claims:
+            errors.append("No registered displayed facts. A 0/0 evidence ratio cannot pass.")
         if claims and 5*len(verified) < 3*len(claims):
             errors.append(f"External facts {len(verified)}/{len(claims)} below 60%")
         for key in verified:
@@ -148,12 +151,24 @@ def plan(project, chapters, *, complete=True):
     return errors, moments, facts, media
 
 
+STATISTIC = re.compile(
+    r"(?<!\d)(?:1[0-9]{3}|20[0-9]{2}|21[0-9]{2})(?!\d)|[$\u20b9\u20ac\u00a3]\s*\d|"
+    r"\d\s*(?:%|\u00d7|crore|lakh|million|billion|trillion)|\d,\d{3}|^-?\d{2,}(?:\.\d+)?$"
+)
+
+
 def coverage(shots, facts, media, observations):
     """Count each equal-time sample once. Only approved material or attributed values count."""
     errors = []
     seconds, total = 0., 0.
-    claimed, sourced = set(), set()
+    claimed, sourced, identities = set(), set(), {}
+    for key, row in facts.items():
+        identity = (normalize(row.get("raw_quote") or ""),normalize(row.get("display_value") or row.get("display") or row.get("value")),
+                    normalize(row.get("label","")))
+        identities[key] = identity
     samples = {round(o["t"], 6): o for o in observations if o.get("tag") == "coverage"}
+    proof_frames = {round(o["t"], 6):o for o in observations if o.get("tag") == "proof"}
+    hold_frames = {round(o["t"], 6):o for o in observations if o.get("tag") == "hold"}
     misses = []
     for shot in shots:
         a, b = shot["t"], shot["end"]
@@ -168,6 +183,32 @@ def coverage(shots, facts, media, observations):
         proofs = shot.get("proof", [])
         approved = set(shot.get("media_ids", [])) & media.keys()
         reading = shot["direction"]["reading"]
+        focus = normalize(shot["direction"].get("focus",""))
+        focus_seen = False
+        registered = {normalize(p["value"]) for p in proofs}
+        registered.update(normalize((facts[p["fact_id"]].get("citation") or {}).get("publisher","")) for p in proofs)
+        def check_statistics(frame,when):
+            # Include raw Canvas body text, but ignore transient counters outside the reading window.
+            labels = {normalize(x) for k in ("foreground","body") for x in frame.get(k,[])}
+            for label in labels - registered:
+                if STATISTIC.search(label):
+                    errors.append(f"{when}s: unregistered statistic {label!r}")
+
+        # The full audit requires these samples even for shots with no proofs.
+        if focus:
+            for ratio in (.08, .5, .92):
+                when = round(reading["ready"] + ratio*reading["hold"], 6)
+                frame = hold_frames.get(when, {})
+                check_statistics(frame,when)
+                readable = {normalize(x) for x in frame.get("foreground", [])}
+                visible = {normalize(x) for x in frame.get("media", [])}
+                if focus not in readable | visible:
+                    errors.append(f"{when}s: focus missing during reading hold")
+                for proof in proofs:
+                    row = facts[proof["fact_id"]]
+                    if (normalize(proof["value"]) not in readable or
+                            (checked(row) and normalize(row["citation"]["publisher"]) not in readable)):
+                        errors.append(f"{when}s: keep {row['id']} and its attribution readable throughout the hold")
         for p in proofs:
             key = p["fact_id"]
             claimed.add(key)
@@ -178,7 +219,7 @@ def coverage(shots, facts, media, observations):
             def present(o):
                 labels = {normalize(x) for x in o.get("foreground", [])}
                 return publisher in labels and normalize(p["value"]) in labels
-            if not any(o["tag"] == "proof" and abs(o["t"]-p["at"]) < .001 and present(o) for o in observations):
+            if not present(proof_frames.get(round(p["at"],6),{})):
                 errors.append(f"{key}: show the source and value together at {p['at']}s")
             else:
                 sourced.add(key)
@@ -192,18 +233,22 @@ def coverage(shots, facts, media, observations):
             supported = any(p["fact_id"] in sourced and normalize(p["value"]) in texts and
                             normalize(facts[p["fact_id"]]["citation"]["publisher"]) in texts for p in proofs)
             drawn = set(obs.get("prominent", [])) & approved
+            if focus in texts or focus in {normalize(x) for x in obs.get("media", [])}:
+                focus_seen = True
             if supported or drawn:
                 seconds += length/n
             else:
                 misses.append(t)
             if reading["ready"] <= t < reading["ready"]+reading["hold"]:
-                # Ignore counters during the reveal, captions and scene numbers.
-                for text in texts:
-                    if re.search(r"[$₹€£]\s*\d|\d\s*(?:%|×|crore|million|billion|trillion)|\d,\d{3}", text):
-                        if not any(normalize(p["value"]) == text for p in proofs):
-                            errors.append(f"{t}s: unregistered statistic {text!r}")
+                check_statistics(obs,t)
+        if focus and not focus_seen:
+            errors.append(f"{a}s: focal element {focus!r} absent from composed picture")
+    claimed = {identities[k] for k in claimed}
+    sourced = {identities[k] for k in sourced}
     if not total or seconds + .0001 < .60 * total:
         errors.append(f"Sourced screen time {seconds:.1f}/{total:.1f}s below 60%")
+    if not claimed:
+        errors.append("No displayed claims in this film")
     if len(sourced)*5 < len(claimed)*3:
         errors.append("Fewer than 60% of distinct displayed facts visibly sourced")
     return dict(errors=errors, sourced_seconds=round(seconds, 3), total_seconds=round(total, 3),
@@ -212,11 +257,17 @@ def coverage(shots, facts, media, observations):
 
 def inputs(project):
     digest = hashlib.sha256()
-    for pattern in ("*.js", "index.html", "chapters/*.js", "timeline_master.json", "assets_manifest.json",
+    for source in ("doc_engine.js", "story_motion.mjs", "qa_project.mjs"):
+        digest.update(Path(__file__).with_name(source).read_bytes())
+    for pattern in ("*.js", "index.html", "chapters/**/*.js", "timeline_master.json", "assets_manifest.json",
+                    "audio_plan.json","bgm_map.json","input/*","storyboard_spine.json","work/*/script_*.txt",
                     "facts_master.json", "work/*/timeline_*.json", "work/*/facts_*.json", "work/*/manifest_*.json"):
         for f in sorted(project.glob(pattern)):
             digest.update(f.relative_to(project).as_posix().encode())
-            digest.update(f.read_bytes())
+            if f.is_file():
+                with f.open("rb") as stream:
+                    for chunk in iter(lambda:stream.read(1024*1024), b""):
+                        digest.update(chunk)
     return digest.hexdigest()
 
 
@@ -224,6 +275,8 @@ def audit(project, report, final=False):
     master = read(project/"timeline_master.json")
     chapters = [read(project/"work"/c["chapter"]/f"timeline_{c['chapter']}.json") for c in master["chapters"]]
     errors, _, facts, media = plan(project, chapters)
+    if not errors:
+        errors.extend(editorial_plan(project, chapters, facts))
     if master.get("scaffold"):
         errors.append("Starter project. Complete the plan and run build_timeline.py.")
     shots = master["shots"]
@@ -247,7 +300,11 @@ def audit(project, report, final=False):
             errors.append(f"{k}: missing public source page")
         errors.extend(f"{k}: {e}" for e in inspect_asset(row, project/"assets"))
     qa = read(report)
-    if qa.get("errors") or qa.get("hard_readcheck_issues") or not qa.get("readcheck_active"):
+    fingerprint = inputs(project)
+    if (qa.get("errors") or qa.get("hard_readcheck_issues") or not qa.get("readcheck_active")
+            or qa.get("sample_mode") != "tri" or qa.get("no_subtitles") or qa.get("manual")
+            or Path(qa.get("target","")).resolve() != (project/"index.html").resolve()
+            or qa.get("input_digest") != fingerprint):
         errors.append("Visual QA has unresolved errors")
     if abs(qa.get("duration", 0)-master["duration"]) > .05:
         errors.append("QA and timeline durations differ")
@@ -256,7 +313,7 @@ def audit(project, report, final=False):
     result = coverage(shots, facts, media, qa["observed"])
     if abs(result["total_seconds"]-master["duration"]) > .1:
         result["errors"].append("Shot coverage must span the full movie")
-    result["inputs"] = inputs(project)
+    result["inputs"] = fingerprint
     result["qa_hash"] = hashlib.sha256(report.read_bytes()).hexdigest()
     output = report.with_name("evidence_report.json")
     if final:
@@ -275,12 +332,17 @@ def main():
     p.add_argument("--project", type=Path, required=True)
     group = p.add_mutually_exclusive_group(required=True)
     group.add_argument("--chapter")
+    group.add_argument("--digest", action="store_true")
     group.add_argument("--qa-report", type=Path)
     p.add_argument("--final", action="store_true")
     args = p.parse_args()
-    if args.chapter:
+    if args.digest:
+        print(inputs(args.project))
+    elif args.chapter:
         ch = read(args.project/"work"/args.chapter/f"timeline_{args.chapter}.json")
-        errors, _, _, _ = plan(args.project, [ch], complete=False)
+        errors, _, facts, _ = plan(args.project, [ch], complete=False)
+        if not errors:
+            errors.extend(editorial_plan(args.project, [ch], facts, chapter_only=True))
         if errors:
             raise SystemExit("\n".join(errors))
         print(f"{args.chapter}: seven decisions complete for {len(ch['shots'])} shots")

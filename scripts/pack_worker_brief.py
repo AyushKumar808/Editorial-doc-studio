@@ -255,6 +255,9 @@ def main():
     lines += [
         f"- **Plates:** open=`{entry.get('opening_plate', 'charcoal')}` → close=`{entry.get('closing_plate', 'charcoal')}` | **Hero:** {entry.get('hero_style', 'custom editorial')}",
     ]
+    for field in ("turn","payoff","handoff"):
+        if entry.get(field):
+            lines.append(f"- **{field}** {entry[field]}")
     if entry.get("bridge_in"):
         lines.append(f"- **Bridge in:** {entry['bridge_in']}")
     if entry.get("bridge_out"):
@@ -268,7 +271,7 @@ def main():
         "Choose a visual action that explains each new claim. Return to an image only with a changed meaning.",
         "Check subjects and location against each file. Record media_use. Hold the completed reveal through the spoken value.",
         "Before drawing, run director_check.py --project <project> --chapter " + ch_id + ". Read references/direction.md.",
-        "Every shot needs direction.takeaway, visual, evidence, reading, motion, sound and connection.",
+        "Each shot needs seven decisions plus line, emotion, hierarchy, focus, movement and claims. Compare alternatives for a hero beat.",
         "Plan >=60% externally checked facts and >=60% sampled screen time with prominent sourced media or attributed data.",
         "Score visible beats with recorded effects. Use scene ambience, intentional pauses and at most one third UI accents.",
         f"- **Existing media IDs (reuse via `--existing-manifest`, don't duplicate):** {', '.join(existing_ids[:30]) or 'none'}"
@@ -292,7 +295,7 @@ def main():
         f"- **Own ONLY:** `work/{ch_id}/` + `chapters/{ch_id}.js` (NEVER edit `timeline_master.*`, `assets_manifest.json`, `index.html`, `library/catalog.json`).",
         "- **100% custom `chapters/{ch}.js`:** No cookie-cutter templates! Rotate plates, lead with visual proof, 1 spoken thought = 1 evolving frame (micro-beats). Default `flash: false`.".replace("{ch}", ch_id),
         "- **Guardrails:** `y: 930..1080` reserved for subtitles; cached blur only (`getBlurredImage`); `zoom >= 1.04` on shake shots; `PAL.goldBright` NEVER on rubber-stamp `backing: true`; `drawScreenshotSpotlight` is borderless soft-yellow by default (`dimOthers: 0.22` optional); deterministic `f(t)` only (NO `Math.random()`/`Date.now()`).",
-        "- **Copyright:** Wikimedia/Wikipedia/open portals only (`PD`/`CC0`/`CC BY`/`CC BY-SA`/`GODL-India`; NO `NC`/`ND`/Getty/Reuters/AP/Shutterstock). Prefer script over STT; mark conflicts `NEEDS_CHECK`.",
+        "- **Copyright:** Use reviewed Wikimedia, Openverse Images, Pexels and open portals (`PD`/`CC0`/`CC BY`/`CC BY-SA`/`GODL-India`, Pexels License; NO `NC`/`ND`/Getty/Reuters/AP/Shutterstock). Prefer script over STT; mark conflicts `NEEDS_CHECK`.",
         "",
         "## Quick Asset & Engine Cheat-Line *(read `references/engine-api.md` ONLY if you need full opts)*",
         f"- **SFX (`library/`):** {sfx_str}",

@@ -238,14 +238,14 @@ def find_chapter_js(proj: str, ch_id: str, explicit: str | None) -> str | None:
     return os.path.join(cdir, matches[0]) if matches else None
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description="Single-pass validator for one chapter worker output")
     p.add_argument("--project", required=True)
     p.add_argument("--chapter", required=True)
     p.add_argument("--js", help="Optional explicit path to chapters/<ch>.js")
     p.add_argument("--skip-js", action="store_true")
     p.add_argument("--strict-facts", action="store_true", help="Fail if any facts_<ch>.json row is still NEEDS_CHECK")
-    args = p.parse_args()
+    args = p.parse_args(argv)
 
     proj = os.path.abspath(args.project)
     ch_id = args.chapter.strip()
@@ -354,7 +354,7 @@ def main():
     facts_data = load_json_opt(os.path.join(work_dir, f"facts_{ch_id}.json"))
     decisions, _ = check_scenes(tl, {r["id"]:r for r in (facts_data or {}).get("facts", [])})
     errs.extend(decisions + check_sound(tl))
-    if args.strict_facts and not facts_data:
+    if args.strict_facts and (not facts_data or not isinstance(facts_data.get("facts"), list)):
         errs.append("Missing facts sheet. Record an empty facts array for a chapter without claims.")
     if facts_data:
         rows = facts_data.get("facts") or []

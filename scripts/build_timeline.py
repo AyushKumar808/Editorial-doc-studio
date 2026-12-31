@@ -26,7 +26,8 @@ Writes inside `<project>/`:
 import argparse
 from pathlib import Path
 from director_check import plan
-from check_pacing import check_chapter
+from validate_chapter import main as validate
+from story_review import editorial_plan
 import glob
 import json
 import os
@@ -237,13 +238,19 @@ def main():
         raw_chapters.append((float(d["start"]), d))
     raw_chapters.sort(key=lambda x: x[0])
 
-    checks, moments, _, _ = plan(Path(proj), [c for _, c in raw_chapters])
+    chapters_in = [c for _,c in raw_chapters]
+    checks, moments, facts, _ = plan(Path(proj), chapters_in)
     if not args.scaffold:
-        for _, c in raw_chapters:
-            checks.extend(check_chapter(c["chapter"], c["start"], c["end"], c["shots"],
-                                        c.get("bridge_sfx") or [], c.get("mode") or "body"))
+        for c in chapters_in:
+            cid = c["chapter"]
+            if not re.fullmatch(r"ch\d+", cid):
+                raise SystemExit(f"Invalid chapter ID: {cid}")
+            validate(["--project",proj,"--chapter",cid,"--strict-facts"])
         if checks:
-            raise SystemExit("\n".join(checks))
+            raise SystemExit("\n".join(checks[:20]))
+        issues = editorial_plan(Path(proj), chapters_in, facts)
+        if issues:
+            raise SystemExit("\n".join(issues[:20]))
     prev_end = None
     for _, ch in raw_chapters:
         cid = ch["chapter"]

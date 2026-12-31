@@ -110,7 +110,9 @@ def main():
             used = None
             if args.used_only and os.path.isfile(timeline):
                 with open(timeline, encoding="utf8") as f:
-                    used = {p.get("fact_id") for sh in json.load(f)["shots"] for p in sh.get("proof", [])}
+                    shots = json.load(f)["shots"]
+                    used = {p.get("fact_id") for sh in shots for p in sh.get("proof", [])}
+                    used.update(fid for sh in shots for fid in sh.get("direction", {}).get("claims", []))
             links = {}
             for row in rows:
                 if used is not None and row.get("id") not in used or not row.get("citation"):

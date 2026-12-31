@@ -35,12 +35,22 @@ def compare_render(mp4, report_path, probe):
     # Bound memory even for long documentaries.
     cmd = ["ffmpeg", "-v", "error", "-xerror", "-i", mp4, "-an", "-vf",
            "scale=64:36:flags=area", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    previous = prior = None
+    flashes, jumps = [], []
     with subprocess.Popen(cmd, stdout=subprocess.PIPE) as pipe:
         index = 0
         while True:
             frame = pipe.stdout.read(64*36*3)
             if not frame:
                 break
+            rgb = np.frombuffer(frame,dtype=np.uint8).reshape(36,64,3)[:30].astype(np.int16)
+            if previous is not None:
+                jump = np.abs(rgb-previous).mean()
+                if jump>55:
+                    jumps.append(index)
+                    if prior is not None and np.abs(rgb-prior).mean()<7:
+                        flashes.append(index)
+            prior,previous=previous,rgb
             for fr in expected.pop(index, []):
                 reference = np.frombuffer(base64.b64decode(fr["green64x30"]), dtype=np.uint8)
                 decoded = np.frombuffer(frame, dtype=np.uint8).reshape(36,64,3)[:30,:,1].ravel()
@@ -50,12 +60,19 @@ def compare_render(mp4, report_path, probe):
             index += 1
     if pipe.returncode or expected or errors:
         raise SystemExit(f"Decode or visual mismatch at {errors[:8]}, missing samples: {list(expected)[:8]}")
+    if abs(index - float(v["duration"])*fps)>1:
+        raise SystemExit("Truncated export or irregular frame cadence")
+    flags=[f"{i/fps:.3f}s: check single-frame flash" for i in flashes]
+    flags.extend(f"{i/fps:.3f}s: check rapid picture jumps" for n,i in enumerate(jumps)
+                 if n>=3 and i-jumps[n-3] < fps*.5)
     print(f"DECODE OK: {index} frames, {len(qa['observed'])} visual comparisons passed")
+    return dict(decoded_frames=index, comparisons=len(qa["observed"]), motion_flags=flags)
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--mp4", required=True)
+    p.add_argument("--report",type=Path)
     p.add_argument("--sheet", required=True)
     p.add_argument("--qa-report", help="Full video decode and sampled comparison against qa_report.json")
     p.add_argument("--mobile", action="store_true", help="Use 360px tiles, with timestamps outside the image")
@@ -100,8 +117,10 @@ def main():
         if eb.returncode or not loud or not peak or abs(float(loud[1]) - args.target_lufs) > 1 or float(peak[1]) > args.ceiling_db:
             raise SystemExit("Loudness/peak out of range or unavailable")
 
+    if args.report and not (args.qa_report and args.strict and args.mobile):
+        raise SystemExit("Production report requires strict mobile and full comparison checks")
     if args.qa_report:
-        compare_render(args.mp4, args.qa_report, probe)
+        data=compare_render(args.mp4, args.qa_report, probe)
 
     # Decode evenly spaced real spot frames
     n = max(4, args.samples)
@@ -130,6 +149,9 @@ def main():
                 os.unlink(tmp)
     os.makedirs(os.path.dirname(os.path.abspath(args.sheet)), exist_ok=True)
     sheet.save(args.sheet, quality=90)
+    if args.report:
+        data.update(streams=probe["streams"], lufs=float(loud[1]), true_peak=float(peak[1]), seconds=dur)
+        args.report.write_text(json.dumps(data,indent=2),encoding="utf8")
     print(f"Saved verify sheet: {args.sheet}")
 
 

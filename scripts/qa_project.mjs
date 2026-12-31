@@ -163,6 +163,10 @@ function buildSamples({ timesArg, fromTlPath, count, dur, sampleMode }) {
         const t = Number((sh.t + (j+.5)*(sh.end-sh.t)/bins).toFixed(6));
         raw.push({t, tag:"coverage", overview:false});
       }
+      if(sh.direction?.reading) {
+        const {ready,hold}=sh.direction.reading;
+        for(const ratio of [.08,.5,.92]) raw.push({t:ready+hold*ratio,tag:"hold",overview:false});
+      }
       for (const check of sh.proof || []) {
         if (!Number.isFinite(check.at) || check.at < sh.t || check.at >= sh.end || !check.value) {
           throw new Error("Invalid proof check at " + sh.t);
@@ -175,7 +179,7 @@ function buildSamples({ timesArg, fromTlPath, count, dur, sampleMode }) {
     const dedup = [];
     for (const item of raw) {
       const prev = dedup[dedup.length - 1];
-      if (prev && prev.tag !== "coverage" && item.tag !== "coverage" && !prev.check && !item.check && Math.abs(item.t - prev.t) < 0.15) {
+      if (prev && !["coverage","hold"].includes(prev.tag) && !["coverage","hold"].includes(item.tag) && !prev.check && !item.check && Math.abs(item.t - prev.t) < 0.15) {
         if (item.overview) prev.overview = true;
       } else {
         dedup.push(item);
@@ -206,6 +210,9 @@ const sampleMode = (getOpt(args, "--sample-mode", "tri") || "tri").toLowerCase()
 const aspect = getOpt(args, "--aspect", "16:9");
 const noSubtitles = args.includes("--no-subtitles");
 const strictReadcheck = args.includes("--strict-readcheck");
+const project = path.dirname(path.resolve(target));
+const inputDigest = fromTlPath && !timesArg ? execFileSync(resolvePythonBin(),
+  [path.join(SKILL_ROOT,"scripts","director_check.py"),"--project",project,"--digest"],{encoding:"utf8"}).trim() : null;
 const noOverview = args.includes("--no-overview");
 const count = Math.max(1, Number(getOpt(args, "--count", "12")));
 fs.mkdirSync(outDir, { recursive: true });
@@ -252,6 +259,7 @@ try {
     };
     proto.drawImage = function (img, ...args) {
       const dest = this.canvas, ids = img?.dataset?.mediaId ? [img.dataset.mediaId] : sources.get(img);
+      if (dest.id === "explainer-canvas" && ids && window.qaOmit?.media && [...ids].includes(window.qaOmit.media)) return;
       if (ids && this.globalAlpha >= .1) {
         const x = args.at(args.length === 2 ? -2 : -4), y = args.at(args.length === 2 ? -1 : -3);
         const w = args.length === 2 ? img.width : args.at(-2), h = args.length === 2 ? img.height : args.at(-1);
@@ -274,7 +282,12 @@ try {
       return draw.call(this, img, ...args);
     };
     proto.fillText = function (str, ...args) {
-      if (this.globalAlpha > .35 && this.canvas.id === "explainer-canvas") window.qaDraw?.labels.add(String(str));
+      if (this.globalAlpha > .35 && this.canvas.id === "explainer-canvas") {
+        if (window.qaOmit?.label === String(str)) return;
+        window.qaDraw?.labels.add(String(str));
+        if (this.getTransform().transformPoint({x:args[0],y:args[1]}).y < 928)
+          window.qaDraw?.body.add(String(str));
+      }
       return fill.call(this, str, ...args);
     };
   });
@@ -293,12 +306,18 @@ try {
   let warnCount = 0;
 
   const shots = fromTlPath ? JSON.parse(fs.readFileSync(fromTlPath, "utf8")).shots : [];
+  const factsPath = path.join(project,"facts_master.json");
+  const facts = new Map((fs.existsSync(factsPath) ? JSON.parse(fs.readFileSync(factsPath,"utf8")).facts : []).map(f=>[f.id,f]));
   const seen = new Map(), fingerprints = [], observed = [];
+  let shotIndex = 0;
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i];
-    const evalRes = await page.evaluate(async tt => {
+    while (shotIndex < shots.length && s.t >= shots[shotIndex].end) shotIndex++;
+    const shot = timesArg ? shots.find(sh => s.t >= sh.t && s.t < sh.end) : shots[shotIndex];
+    const watch = [shot?.direction?.focus, ...(shot?.proof || []).flatMap(p=>[p.value,p.label,facts.get(p.fact_id)?.citation?.publisher])].filter(Boolean);
+    const evalRes = await page.evaluate(async ({tt,watch}) => {
       await window.prepareMedia?.(tt);
-      window.qaDraw = {ids: new Set(), prominent:new Set(), labels: new Set()};
+      window.qaDraw = {ids:new Set(), prominent:new Set(), labels:new Set(), body:new Set()};
       const rc = typeof window.__EXPLAINER_READCHECK__ === "function"
         ? window.__EXPLAINER_READCHECK__(tt)
         : (window.seekTo(tt), null);
@@ -332,8 +351,45 @@ try {
       } catch {
         probe = null;
       }
-      return { rc, probe, prominent:[...window.qaDraw.prominent], ids: [...window.qaDraw.ids], labels: [...window.qaDraw.labels] };
-    }, s.t);
+      // A draw can be fully covered. Compare the finished picture with one source omitted.
+      const record = window.qaDraw;
+      const prominent = [], visible = [], hidden = [], contribution = {};
+      const cvs = document.querySelector("#explainer-canvas");
+      if (cvs && (record.ids.size || watch.length)) {
+        const tmp = window.qaCompare ||= document.createElement("canvas");
+        tmp.width=480; tmp.height=270;
+        const g=tmp.getContext("2d",{willReadFrequently:true});
+        const pixels=()=>{g.clearRect(0,0,480,270);g.drawImage(cvs,0,0,480,270);return g.getImageData(0,0,480,270).data;};
+        const full=pixels();
+        window.qaDraw=null;
+        const delta = omit => {
+          window.qaOmit=omit;
+          window.seekTo(tt);
+          const other=pixels();
+          let n=0;
+          for(let k=0;k<full.length;k+=4) {
+            if(Math.max(Math.abs(full[k]-other[k]),Math.abs(full[k+1]-other[k+1]),Math.abs(full[k+2]-other[k+2]))>=12) n++;
+          }
+          return n;
+        };
+        try {
+          for(const id of record.ids) {
+            const ratio=delta({media:id})/(480*270);
+            contribution[id]=Number(ratio.toFixed(4));
+            if (ratio >= .005) visible.push(id);
+            if (ratio >= .15 && record.prominent.has(id)) prominent.push(id);
+          }
+          const targets=new Set(watch.map(x=>String(x).trim().toLowerCase()));
+          for(const label of record.body) {
+            if (targets.has(label.trim().toLowerCase()) && delta({label})<6) hidden.push(label);
+          }
+        } finally {
+          window.qaOmit=null;
+          window.seekTo(tt);
+        }
+      }
+      return {rc,probe,prominent,contribution,hidden,ids:visible,body:[...record.body],labels:[...record.labels]};
+    }, {tt:s.t,watch});
 
     const rc = evalRes.rc;
     const probe = evalRes.probe;
@@ -347,14 +403,13 @@ try {
       });
     }
     const issue = (kind, msg, severity=hard) => severity.push({kind, msg, box:[18,18,vpW-18,vpH-18]});
-    const shot = shots.find(sh => s.t >= sh.t && s.t < sh.end);
-    observed.push({t:s.t, media:evalRes.ids, prominent:evalRes.prominent, labels:evalRes.labels, tag:s.tag,
-      foreground:(rc?.texts || []).filter(tx => tx.alpha >= .55 && tx.y1 <= 928 && tx.y1-tx.y0 >= 24).map(tx => tx.text),
+    observed.push({t:s.t, media:evalRes.ids, prominent:evalRes.prominent, pixelShare:evalRes.contribution, body:evalRes.body, labels:evalRes.labels, tag:s.tag,
+      foreground:(rc?.texts || []).filter(tx => tx.alpha >= .55 && tx.y1 <= 928 && !evalRes.hidden.includes(tx.text) && tx.y1-tx.y0 >= 24).map(tx => tx.text),
       green64x30: probe ? Buffer.from(probe.signature).toString("base64") : null});
     if (!probe) issue("MISSING_PROBE", "Could not sample the rendered canvas");
     if (s.check) {
       const {value, label, axis = "row"} = s.check;
-      const visible = (rc?.texts || []).filter(tx => tx.alpha >= .55 && tx.y1 <= 928);
+      const visible = (rc?.texts || []).filter(tx => tx.alpha >= .55 && tx.y1 <= 928 && !evalRes.hidden.includes(tx.text));
       const find = literal => visible.filter(tx => tx.text.trim().toLowerCase() === String(literal).trim().toLowerCase());
       const matches = find(value);
       const coord = tx => axis === "column" ? (tx.x0 + tx.x1)/2 : (tx.y0 + tx.y1)/2;
@@ -365,6 +420,7 @@ try {
     const text = evalRes.labels.join(" ");
     if (/REPLACE WITH|LOREM IPSUM|INSERT (TITLE|IMAGE)|PLACEHOLDER/i.test(text)) issue("PLACEHOLDER", text.slice(0,110));
     if (shot) {
+      if (s.tag==="coverage" && evalRes.ids.some(id=>!(shot.media_ids||[]).includes(id))) issue("UNDECLARED_MEDIA","Review all drawn assets");
       if (!seen.has(shot)) seen.set(shot, new Set());
       for (const id of evalRes.ids) seen.get(shot).add(id);
       const next = samples[i+1];
@@ -375,6 +431,7 @@ try {
       }
       if (s.overview && probe) {
         const avgDiff = prev => prev.reduce((sum,v,k)=>sum+Math.abs(v-probe.signature[k]),0)/prev.length;
+        if (fingerprints.length >= 48) fingerprints.shift();
         const near = fingerprints.filter(f=>avgDiff(f) < 4);
         if (near.length >= 2) issue("REPEATED_FRAME", "Three near-identical shot midpoints. Review motion and layout.", warns);
         fingerprints.push(probe.signature);
@@ -385,6 +442,9 @@ try {
         issue("READ_TIME", words + " foreground words", words > (shot.end-shot.t)*6+8 ? hard : warns);
       }
       if (readable.some(tx=>tx.y1-tx.y0 < 24)) issue("PHONE_SIZE", "Check small type at 360px", warns);
+    }
+    if (s.check?.ocr) {
+      await page.screenshot({type:"png",path:path.join(outDir,"proof-"+Math.round(s.t*1000)+".png")});
     }
     const hasFlags = hard.length > 0 || warns.length > 0;
     const needCapture = (!noOverview && s.overview) || hasFlags;
@@ -501,7 +561,7 @@ try {
   if (hardCount) errors.push("READCHECK HARD FAIL: " + hardCount + " issue(s). Inspect flagged frames.");
   if (strictReadcheck && warnCount) errors.push("STRICT FAIL: " + warnCount + " warning(s)");
   const report = {
-    target: path.resolve(target),
+    target: path.resolve(target), input_digest:inputDigest, no_subtitles:noSubtitles, manual:!!timesArg,
     aspect, duration:dur,
     sample_mode: sampleMode,
     readcheck_active: hasReadcheck,

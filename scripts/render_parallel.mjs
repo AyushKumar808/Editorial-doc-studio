@@ -19,10 +19,10 @@ const getOpt = (args, f, d = null) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
 
-const NON_VISUAL_DIRS = new Set(["_chunks", "qa", "input", "work", "__pycache__", "real-sfx"]);
+const NON_VISUAL_DIRS = new Set(["_chunks", "qa", "input", "work", "__pycache__", "real-sfx", ".production", "drafts", "final"]);
 const NON_VISUAL_FILES = new Set([
   "facts_master.json", "audio_plan.json", "audio_credits.json",
-  "real_sfx_cues.json", "bgm_map.json", "storyboard_spine.json",
+  "real_sfx_cues.json", "picture_moments.json", "bgm_map.json", "storyboard_spine.json",
   "assets_manifest.json", "timeline_master.json",
   "words.json", "words_quality_report.json",
 ]);
@@ -36,6 +36,11 @@ function computeProjectHash(projDir, opts) {
     h.update(fs.readFileSync(fp));
     h.update("\n");
   };
+  const local = new Map();
+  const chapterFiles=fs.readdirSync(path.join(projDir,"chapters")).filter(file=>/^ch\d+(?:_.*)?\.js$/i.test(file));
+  // Fall back to global invalidation if a module imports another chapter.
+  const timeline=JSON.parse(fs.readFileSync(path.join(projDir,"timeline_master.json"),"utf8"));
+  const share=chapterFiles.some(file=>/['"][^'"]*ch\d+(?:_[^'"]*)?\.js['"]/.test(fs.readFileSync(path.join(projDir,"chapters",file),"utf8")));
   const walk = (dir, baseDir, labelPrefix = "", isProjRoot = false) => {
     if (!fs.existsSync(dir)) return;
     for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -44,6 +49,15 @@ function computeProjectHash(projDir, opts) {
       const fp = path.join(dir, ent.name);
       if (ent.isDirectory()) walk(fp, baseDir, labelPrefix, false);
       else if (/\.(html|js|mjs|json|png|jpe?g|webp|ttf|woff2?)$/i.test(ent.name)) {
+        if (!labelPrefix && isProjRoot && /^audio_round_\d+\.json$/.test(ent.name)) continue;
+        if (!share && dir===path.join(projDir,"chapters") && chapterFiles.includes(ent.name)) {
+          const id=ent.name.match(/^ch\d+/i)[0];
+          const entry=timeline.chapters.find(c=>c.chapter===id);
+          if (entry && !local.has(id)) {
+            local.set(id,{...entry,hash:crypto.createHash("sha256").update(fs.readFileSync(fp)).digest("hex")});
+            continue;
+          }
+        }
         hashFile(`${labelPrefix}${path.relative(baseDir, fp)}`, fp);
       }
     }
@@ -51,10 +65,21 @@ function computeProjectHash(projDir, opts) {
   walk(projDir, projDir, "", true);
   const eng = path.join(SKILL_ROOT, "scripts", "doc_engine.js");
   if (fs.existsSync(eng)) hashFile("skill/scripts/doc_engine.js", eng);
+  hashFile("skill/scripts/story_motion.mjs",path.join(SKILL_ROOT, "scripts", "story_motion.mjs"));
+  hashFile("skill/scripts/render_parallel.mjs",path.join(SKILL_ROOT, "scripts", "render_parallel.mjs"));
   const geo = path.join(SKILL_ROOT, "assets", "asia_geo.js");
   if (fs.existsSync(geo)) hashFile("skill/assets/asia_geo.js", geo);
   walk(path.join(SKILL_ROOT, "vendor"), SKILL_ROOT, "skill/", false);
-  return h.digest("hex").slice(0, 16);
+  const globalHash=h.digest("hex");
+  return idx=>{
+    const start=idx*opts.chunkSec;
+    const hashes=[...local.values()].filter(c=>c.end>start-.1 && c.start<start+opts.chunkSec+.1).map(c=>c.hash);
+    return crypto.createHash("sha256").update([globalHash,...hashes].join("/")).digest("hex");
+  };
+}
+
+function chunkStamp(cacheHash, file) {
+  return cacheHash+" "+crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
 
 function probeDuration(mediaPath) {
@@ -129,7 +154,7 @@ async function renderChunk({ browser, baseUrl, urlPath, aspect, fps, idx, t0, t1
       })();
     });
     fs.renameSync(tmpOut, outFile);
-    fs.writeFileSync(hashFile, cacheHash, "utf-8");
+    fs.writeFileSync(hashFile, chunkStamp(cacheHash,outFile), "utf-8");
     const dt = (Date.now() - startMs) / 1000;
     console.log(`[chunk ${String(idx).padStart(2, "0")}] ${t0.toFixed(1)}s-${t1.toFixed(1)}s | ${n}f (${format}) | ${dt.toFixed(1)}s (${(n / dt).toFixed(1)} fps) | ${(fs.statSync(outFile).size / 1024 / 1024).toFixed(1)} MB`);
   } finally {
@@ -139,18 +164,22 @@ async function renderChunk({ browser, baseUrl, urlPath, aspect, fps, idx, t0, t1
 
 const args = process.argv.slice(2);
 if (!args.length || args.includes("--help")) {
-  console.log("Usage: node render_parallel.mjs <html-path> --out final.mp4 [--audio mix.wav] [--fps 24] [--chunk 60] [--workers 4] [--format png|jpeg] [--quality 94] [--crf 20] [--only 0,1] [--force]");
+  console.log("Usage: node render_parallel.mjs <html-path> --out picture.mp4 [--audio mix.wav] [--fps 24] [--chunk 60] [--workers 4] [--format png|jpeg] [--quality 94] [--crf 20] [--only 0,1] [--force]");
   process.exit(0);
 }
 const target = args[0];
 const projDir = path.dirname(path.resolve(target));
-if (fs.existsSync(path.join(projDir, "timeline_master.json"))) {
+if (path.basename(target)!=="index.html" || !fs.existsSync(path.join(projDir,"timeline_master.json"))) {
+  throw new Error("A compiled editorial project is required");
+}
+{
   const report = getOpt(args, "--qa-report", path.join(projDir, "qa", "qa_report.json"));
   if (!fs.existsSync(report)) throw new Error("Run full timeline QA before rendering.");
   execFileSync(resolvePythonBin(), [path.join(SKILL_ROOT, "scripts", "director_check.py"),
     "--project", projDir, "--qa-report", report, "--final"], {stdio:"inherit"});
 }
-const outMp4 = path.resolve(getOpt(args, "--out", "out/final.mp4"));
+const outMp4 = path.resolve(getOpt(args, "--out", "out/picture.mp4"));
+if (path.relative(projDir,outMp4).split(path.sep)[0].toLowerCase()==="final") throw new Error("Reserved for reviewed releases");
 const audioPath = getOpt(args, "--audio");
 const aspect = getOpt(args, "--aspect", "16:9");
 const fps = Number(getOpt(args, "--fps", "24"));
@@ -168,7 +197,7 @@ const chunksDir = path.resolve(getOpt(args, "--chunks-dir", path.join(path.dirna
 fs.mkdirSync(chunksDir, { recursive: true });
 fs.mkdirSync(path.dirname(outMp4), { recursive: true });
 
-const cacheHash = computeProjectHash(projDir, { directCanvas: args.includes("--canvas"), aspect, fps, chunkSec, format, quality, crf, preset });
+const chunkHash = computeProjectHash(projDir, { directCanvas: args.includes("--canvas"), aspect, fps, chunkSec, format, quality, crf, preset });
 const resolved = resolveTargetUrl(target, "", REPO_ROOT);
 const srv = await startStaticServer({ rootDir: REPO_ROOT, extraMount: resolved.extraMount, mounts: { "/skill/": SKILL_ROOT } });
 try {
@@ -192,14 +221,15 @@ try {
     const hf = `${cf}.hash`;
     chunkFiles.push(cf);
     if (onlySet && !onlySet.has(i)) continue;
-    const hashOk = fs.existsSync(hf) && fs.readFileSync(hf, "utf-8").trim() === cacheHash;
+    const cacheHash=chunkHash(i);
+    const hashOk = !force && fs.existsSync(hf) && fs.existsSync(cf) && fs.readFileSync(hf, "utf-8").trim() === chunkStamp(cacheHash,cf);
     if (!force && hashOk && fs.existsSync(cf) && fs.statSync(cf).size > 10000) {
       console.log(`[chunk ${String(i).padStart(2, "0")}] cached (hash=${cacheHash})`);
       continue;
     }
     jobs.push({ idx: i, t0: i * chunkSec, t1: Math.min(duration, (i + 1) * chunkSec), cf, hf });
   }
-  console.log(`Rendering ${jobs.length}/${totalChunks} chunks | dur=${duration.toFixed(2)}s | fps=${fps} | format=${format} | workers=${workers} | crf=${crf} | hash=${cacheHash}`);
+  console.log(`Rendering ${jobs.length}/${totalChunks} chunks | dur=${duration.toFixed(2)}s | fps=${fps} | format=${format} | workers=${workers} | crf=${crf} | inputs=${chunkHash(0).slice(0,12)}`);
   let cur = 0;
   await Promise.all(Array.from({ length: Math.min(workers, jobs.length || 1) }, async () => {
     let browser = null;
@@ -212,7 +242,7 @@ try {
           browser = await launchHeadlessBrowser();
           used = 0;
         }
-        await renderChunk({ browser, baseUrl: srv.baseUrl, urlPath: resolved.urlPath, aspect, fps, idx: j.idx, t0: j.t0, t1: j.t1, outFile: j.cf, hashFile: j.hf, cacheHash, format, quality, crf, preset });
+        await renderChunk({ browser, baseUrl: srv.baseUrl, urlPath: resolved.urlPath, aspect, fps, idx: j.idx, t0: j.t0, t1: j.t1, outFile: j.cf, hashFile: j.hf, cacheHash:chunkHash(j.idx), format, quality, crf, preset });
         used++;
       }
     } finally {
@@ -229,7 +259,7 @@ try {
       } else {
         const hf = `${cf}.hash`;
         const hVal = fs.existsSync(hf) ? fs.readFileSync(hf, "utf-8").trim() : "";
-        if (hVal !== cacheHash) staleIdx.push(i);
+        if (hVal !== chunkStamp(chunkHash(i),cf)) staleIdx.push(i);
       }
     }
     let doConcat = true;

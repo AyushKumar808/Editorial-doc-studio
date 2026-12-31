@@ -125,9 +125,10 @@ class DirectionTests(unittest.TestCase):
         obs = [dict(t=i+.5, tag="coverage", prominent=["city"] if i < 3 else [],foreground=[]) for i in range(5)]
         def audit():
             return director.coverage([s], {"f":fact()}, {"city":{}}, obs)
-        self.assertFalse(audit()["errors"])
+        self.assertIn("No displayed claims in this film",audit()["errors"])
+        self.assertEqual(3, audit()["sourced_seconds"])
         obs[2]["prominent"] = []
-        self.assertTrue(audit()["errors"])
+        self.assertIn("below 60%",str(audit()["errors"]))
         s["proof"] = [dict(fact_id="f", at=2.5, value="45%")]
         obs[2]["foreground"] = ["Survey","45%"]
         self.assertTrue(audit()["errors"])
@@ -182,7 +183,21 @@ class DirectionTests(unittest.TestCase):
             ch = dict(chapter="ch00", start=0, end=6, mode="body", shots=[scene()])
             ch["shots"][0]["proof"] = [dict(at=2.1, value="45%", fact_id="f")]
             (folder/"timeline_ch00.json").write_text(json.dumps(ch))
-            (folder/"facts_ch00.json").write_text(json.dumps({"facts":[fact()]}))
+            s = ch["shots"][0]
+            line="The port share was 45%."
+            s["direction"].update(line=line,emotion="Surprise at the port share",hierarchy="Survey figure above the port",
+                                  focus="city",movement="hold",hero=True,alternatives=["Aerial view without the label"],
+                                  choice="Put the figure over the quay")
+            (folder/"timeline_ch00.json").write_text(json.dumps(ch))
+            (root/"input/script.txt").write_text(line)
+            (folder/"script_ch00.txt").write_text(line)
+            spine=json.loads((root/"storyboard_spine.json").read_text(encoding="utf8"))
+            spine["story_anchor"]=dict(central_question="What is the share?",hook_promise="Trace the port share",tone_palette="Ivory and ocean blue")
+            spine["chapters"][0].update(arc_role="Compare the port",turn="Reveal the share",payoff="State the market share",handoff="Return to the harbor")
+            (root/"storyboard_spine.json").write_text(json.dumps(spine))
+            r = dict(fact(),raw_quote=line)
+            verify(r,{r["citation"]["url"]:"2024 share 45%"})
+            (folder/"facts_ch00.json").write_text(json.dumps({"facts":[r]}))
             (root/"captions.js").write_text("export const CAPTIONS=[];")
             code = root/"chapters/ch00_intro.js"
             code.write_text('export function draw(st,t,I){st.ctx.drawImage(I.city,0,0,1920,1080);st.ctx.fillStyle="#dec887";st.ctx.fillRect(100,100,780,270);st.drawText("Survey",200,520,{size:54,color:"#ffffff"});st.drawText("45%",200,720,{size:80,color:"#ffffff"})}')
@@ -192,6 +207,31 @@ class DirectionTests(unittest.TestCase):
             director.audit(root,report,True)
             self.assertEqual(json.loads((root/"qa/evidence_report.json").read_text())["sourced_facts"],1)
             self.assertEqual(json.loads((root/"qa/evidence_report.json").read_text())["sourced_seconds"],6)
+            # Exercise real research orchestration, compilation, Chromium and motion QA.
+            # Stub network and voice duration only. This mode has no encoder.
+            import production_pipeline as pipeline
+            (root/"captions.js").write_text("export const CAPTIONS=[{start:0,end:5.9,text:'The port share was 45%.'}];")
+            (root/"input/voice.wav").write_bytes(b"duration probe fixture")
+            with patch.object(pipeline,"HOME",root/"trust"), patch("fact_sources.read_page",return_value="2024 share 45%") as fetch, \
+                    patch("production_pipeline.subprocess.check_output",return_value="6.0"):
+                status,folder=pipeline.execute(root,"prepare")
+                self.assertEqual(status,"VISUAL QA COMPLETE")
+                self.assertFalse((root/"drafts").exists())
+                seal=pipeline.read(folder/"visual.json")["seal"]
+                pipeline.execute(root,"prepare")
+                self.assertEqual(seal,pipeline.read(folder/"visual.json")["seal"])
+                self.assertEqual(fetch.call_count,1)
+                self.assertIn("port share",(folder/"ch00.md").read_text())
+            audio=root/"audio_plan.json"
+            old=audio.read_bytes()
+            audio.write_text("{}")
+            with self.assertRaises(SystemExit):
+                director.audit(root,report,True)
+            audio.write_bytes(old)
+            code.write_text(code.read_text().replace("100,100,780,270","0,0,1920,1080"))
+            fail=subprocess.run(["node","scripts/qa_project.mjs",str(root/"index.html"),"--from-timeline",str(root/"timeline_master.json"),"--no-overview"],cwd=ROOT,capture_output=True)
+            self.assertNotEqual(fail.returncode,0)
+            self.assertIn("UNSEEN_MEDIA",report.read_text(encoding="utf8"))
             code.write_text("export function draw(){}")
             with self.assertRaises(SystemExit):
                 director.audit(root,report,True)

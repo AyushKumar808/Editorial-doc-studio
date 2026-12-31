@@ -336,7 +336,7 @@ def main():
     p.add_argument("--voice", help="Voiceover file (defaults to first audio in <project>/input/)")
     p.add_argument("--video", help="Silent rendered MP4 to mux (enables real AAC 256k overshoot repair!)")
     p.add_argument("--out", help="Output cues JSON path (default: <project>/real_sfx_cues.json)")
-    p.add_argument("--out-audio", help="Output target when --run (default: final_real_sfx.mp4 / audio_real_sfx.wav)")
+    p.add_argument("--out-audio", help="Output target when --run (default: draft_real_sfx.mp4 / audio_real_sfx.wav)")
     p.add_argument("--skip-stems", action="store_true", help="Reuse existing voice_stem.wav / bgm_stem.wav")
     p.add_argument("--force-index", action="store_true", help="Force real-sfx library_index.json rebuild")
     p.add_argument("--run", action="store_true", help="Run real-sfx mix.py (+ verify, compact critique, credits sync)")
@@ -365,6 +365,8 @@ def main():
     if args.review_round < 1 or args.strict_verify and (args.no_verify or args.no_critique):
         p.error("Use a positive review round and keep verification and critique enabled in strict mode")
     proj = os.path.abspath(args.project)
+    if args.out_audio and os.path.normcase(os.path.abspath(args.out_audio)).startswith(os.path.normcase(os.path.join(proj,"final",""))):
+        p.error("Reserved for reviewed releases")
     plan_path = os.path.join(proj, "audio_plan.json")
     if not os.path.exists(plan_path):
         raise SystemExit(f"Missing {plan_path} — run scripts/build_timeline.py first.")
@@ -458,7 +460,7 @@ def main():
         return
 
     out_target = args.out_audio or (
-        os.path.join(proj, "final_real_sfx.mp4") if args.video else os.path.join(proj, "audio_real_sfx.wav")
+        os.path.join(proj, "draft_real_sfx.mp4") if args.video else os.path.join(proj, "audio_real_sfx.wav")
     )
     cmd = [
         sys.executable, os.path.join(REAL_SFX_SCRIPTS, "mix.py"),
@@ -506,7 +508,7 @@ def main():
     resolved_path = f"{stem}_resolved_cues.json"
     sfx_track = f"{stem}_sfx_track.wav"
     actual_out = out_target if args.video else f"{stem}_mix.wav"
-    print(f"DONE: {os.path.basename(actual_out)} (log={os.path.basename(log_path)})")
+    print(f"Draft mixed: {os.path.basename(actual_out)}. Review pending.")
 
     refresh_credits_from_resolved(proj, plan, resolved_path, cat)
     if not args.no_verify:
@@ -515,6 +517,8 @@ def main():
         run_critique_compact(proj, resolved_path, sfx_track, strict=args.strict_critique,
                              moments=plan.get("picture_moments"), review_round=args.review_round,
                              enforce_mix=args.strict_verify)
+    if args.strict_verify:
+        print("Draft audio checks passed. Export and independent approval pending.")
 
 
 if __name__ == "__main__":

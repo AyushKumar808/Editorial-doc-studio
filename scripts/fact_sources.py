@@ -1,5 +1,6 @@
 """Check short evidence excerpts against public articles, tables or JSON before drawing data."""
 import argparse
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from datetime import datetime, timezone
 import hashlib
 from html.parser import HTMLParser
@@ -64,6 +65,38 @@ def checked(row):
                 and receipt.get("signature") == signature(row))
 
 
+def compute(row, excerpt, display):
+    """Decimal arithmetic from source operands. No authored code is evaluated."""
+    calc = row["citation"].get("calculation") or {}
+    if not isinstance(calc, dict):
+        raise ValueError("Expected calculation {op, inputs, places, scale}")
+    try:
+        inputs = [Decimal(str(x).replace(",","")) for x in calc["inputs"]]
+        available = {Decimal(x) for x in re.findall(r"-?\d+(?:\.\d+)?",excerpt.replace(",",""))}
+        if not inputs or not set(inputs).issubset(available):
+            raise ValueError("Calculation operands must occur in the cited excerpt")
+        op = calc["op"]
+        if op == "sum":
+            result = sum(inputs)
+        elif op == "convert" and len(inputs) == 1:
+            result = inputs[0]
+        elif op in ("difference","ratio","growth") and len(inputs)==2:
+            a,b = inputs
+            result = a-b if op=="difference" else a/b if op=="ratio" else (a-b)/b
+        else:
+            raise ValueError("Expected sum, convert, difference, ratio or growth")
+        scale = int(calc.get("scale",0))
+        places = int(calc.get("places",0))
+        if abs(scale)>15 or not 0<=places<=8:
+            raise ValueError("Invalid decimal scale or precision")
+        value = result.scaleb(scale).quantize(Decimal(1).scaleb(-places),rounding=ROUND_HALF_UP)
+        values = re.findall(r"-?\d+(?:\.\d+)?",display.replace(",",""))
+        if len(values)!=1 or value != Decimal(values[0]):
+            raise ValueError(f"Derived display mismatch, expected {value}")
+    except (KeyError, TypeError, ArithmeticError, InvalidOperation) as exc:
+        raise ValueError(f"Invalid calculation: {exc}") from exc
+
+
 def verify(row, cache):
     citation = row["citation"]
     for key in ("publisher", "url", "locator", "excerpt"):
@@ -79,10 +112,21 @@ def verify(row, cache):
     if excerpt not in cache[url]:
         raise ValueError("Excerpt missing from source. Inspect the exact row and revision.")
     display = str(row.get("display") or row.get("display_value") or row.get("value") or "")
-    numbers = lambda text: set(re.findall(r"\d+(?:\.\d+)?", text.replace(",", "")))
-    if not display or not numbers(display).issubset(numbers(excerpt)):
-        if not row.get("derived") or not numbers(excerpt) or len(str(citation.get("calculation") or "").strip()) < 8:
-            raise ValueError("Missing displayed number. Document the unit conversion or calculation.")
+    for field, term in (citation.get("scope") or {}).items():
+        if not str(term).strip() or normalize(term) not in excerpt:
+            raise ValueError(f"Missing source context for {field}")
+    def numbers(text):
+        return set(re.findall(r"(?<!\d)-?\d+(?:\.\d+)?",text.replace(",", "").replace("−","-")))
+    if not row.get("derived") and "%" in display:
+        for amount in re.findall(r"(-?\d+(?:\.\d+)?)\s*%",display.replace(",","")):
+            if not re.search(r"(?<![\d.\-])"+re.escape(amount)+r"\s*(?:%|percent\b|per cent\b)",excerpt.replace(",","").replace("−","-")):
+                raise ValueError("Percentage missing or wrong unit in cited row")
+    if row.get("derived"):
+        compute(row,excerpt,display)
+    elif not display or not numbers(display).issubset(numbers(excerpt)):
+        raise ValueError("Missing displayed number. Verify the unit and the cited row.")
+    elif not numbers(display) and normalize(display) not in excerpt:
+        raise ValueError("Displayed text is absent from the cited row")
     row["source_check"] = dict(checked_at=datetime.now(timezone.utc).isoformat(), signature=signature(row))
 
 
