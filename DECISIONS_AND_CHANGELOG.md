@@ -635,3 +635,25 @@
   - V2 gates verified: real Pixabay video PASS, spoofed `pixabay.com` host BLOCKED, static MP4 (`motion_delta=0.0`) BLOCKED.
   - `compose_hybrid.py` rendered & visually inspected both `proof_full_bleed.jpg` and `proof_vintage_frame.jpg` (`1920x1080` BT.709).
   - **DO NOT** allow `Pixabay`/`Pexels`/`Unsplash` license strings without matching `source_page` hostnames, **DO NOT** upscale `<1280px` archival reels full-bleed, and **DO NOT** hotlink Pixabay URLs permanently.
+
+
+---
+
+## 36. Phase 5 Upgrades — Director → Blind `Jev` Critic → Disputed-Only Loop, Cinema Motion Polish, Auto `subjectBox` Framing & Full `SKILL.md` Wiring
+
+- **Problem kya aa rhi thi:**
+  1. Main AI chose shot types (`moving_video` / `archival_photo` / `proof_screenshot` / `data_chart` / `animated_map`) with no independent critic — risking lazy mismatches (e.g. stock traffic video on a GDP stat).
+  2. `doc_engine.js` lacked deterministic entry shutter blur, whip-pan/zoom-through transitions, continuous multi-stop map flight, declassified desk-folder proof card, and automatic `subjectBox` portrait framing from `jev_gate.py`.
+  3. `SKILL.md`, `references/engine-api.md`, and `scripts/pack_worker_brief.py` still pointed to the legacy single-source Commons flow instead of the complete Phase 1–4 toolkit.
+- **Kya kiya:**
+  - **`references/visual-decision-rules.md` (NEW):** Compact 5-bucket Director rulebook (`moving_video`, `archival_photo`, `proof_screenshot`, `data_chart`, `animated_map`), anti-laziness mix guard, fallback ladder, and `shot_plan.json` schema.
+  - **`scripts/jev_gate.py` (`audit-plan`):** Blind independent critic — **strips Main AI's `chosen_type`/`source_hint`/`mood`** before calling `Jev 1.14` (zero anchoring bias!), asks `best_visual` (5 options), `best_source` (8 options), and `mood` (12 options) in one parallel call, compares in Python: **`AUTO_LOCKED`** (`AI == Jev` and `conf >= 0.70`) vs **`DISPUTED`** (returns ONLY disputed shots to Main AI!).
+  - **`scripts/doc_engine.js`:** Added `subjectBox` auto face-safe crop inside `drawCover` & `drawPhotoPrint` (`headBias = -0.04`), **`withMotionBlur`** (5-tap shutter blur ONLY inside `[start, end]`; zero cost when settled!), **`drawWhipTransition`**, **`drawZoomThrough`**, **`drawContinuousMapShot`** (`scale` in pixels/degree, default `22`, `DataMeet India` always ON TOP), and **`drawDeclassifiedDoc`** (aged folder backing, masking tape, soft-yellow multiply sweep, peeling `redactionBars[]`, stamp).
+  - **`SKILL.md`, `references/engine-api.md`, `scripts/pack_worker_brief.py`:** Wired the entire Phase 1–5 toolkit end-to-end (`audit-plan`, `media_hub.py`, `fetch_licensed_video.py`, `fetch_data.py`, `capture_pdf_proof.py`, `compose_hybrid.py`, `--renderer auto`, Phase 5 engine helpers, `shot.mood`).
+- **Kyun kiya:**
+  - Combines Main AI whole-story context with fast unbiased Jev discipline (`< $0.005` per 10-min plan!), delivers After-Effects-grade motion blur/transitions/desk-card polish with zero heavy render overhead, keeps leaders' heads safe in crops, and unifies all 5 phases into one cohesive production workflow.
+- **Verified & DO NOT:**
+  - Verified: `py_compile` + `node --check doc_engine.js` clean, `doctor.py` -> `0 fail` (`1` honest advisory warning: `Free disk 2.3 GB < 5 GB`), `unittest discover -s tests` -> `21/22` pass (only pre-existing `test_protected_publication` missing `openssl`).
+  - **Live `jev-1.14.0` `audit-plan` (5-shot India–China plan with 2 deliberately bad AI picks):** **`3 AUTO_LOCKED`** (`1979 Deng`, `Delhi→Shenzhen map`, `Shenzhen night traffic`) + **`2 DISPUTED`** caught cleanly (`s01` `$21.55T vs $4.06T`: `moving_video` -> **`data_chart` @ `1.00`, `api_data_chart`, `economy`**; `s02` `80 approvals`: `archival_photo` -> **`proof_screenshot` @ `0.95`, `bureaucracy`**!).
+  - **Visual proof `phase5_proof.jpg` (native `@napi-rs/canvas`):** Visually verified all 4 panels (`subjectBox` + 5-tap `withMotionBlur` stamp slam, `drawWhipTransition` mid-pan smear, `drawContinuousMapShot` India→China flight with official India ON TOP after fixing degree-scale default `1100 -> 22`, and `drawDeclassifiedDoc` folder + tape + yellow highlight + peeling redaction bar!).
+  - **DO NOT** reveal Main AI's `chosen_type` inside `audit_shot_plan`'s Jev state (breaks blind independence!), and **DO NOT** pass pixel-degree `scale` > 100 to `makeGeoProj` / `drawContinuousMapShot`.

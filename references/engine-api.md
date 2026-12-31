@@ -33,10 +33,16 @@
 ## Plates, Media & Transitions
 > **Anchor contract:** `[TOP-LEFT]` means `(x, y)` is the box's top-left corner; `[CENTER]` means `(x, y)` is the center point.
 - **`drawPlate(ctx, kind, W = 1920, H = 1080)`** — `kind`: `"paper" | "ledger" | "slate" | "blueprint" | (else charcoal)`
-- **`drawCover(ctx, img, x, y, w, h, opts = {})`** — `[TOP-LEFT]` opts: `zoom=1, panX=0.5, panY=0.5, filter="none", alpha=1, radius=0`
-- **`drawPhotoPrint(ctx, img, x, y, w, h, opts = {})`** — `[TOP-LEFT]` *(x, y is top-left, NOT center!)* opts: `angle=0, border=16, zoom=1.04, panX=0.5, panY=0.25, filter="contrast(1.08) sepia(0.16)", tape=true, paper="#F5EFE3", alpha=1`
+- **`drawCover(ctx, img, x, y, w, h, opts = {})`** — `[TOP-LEFT]` opts: `zoom=1, panX=0.5, panY=0.5, subjectBox?, headBias=-0.04, filter="none", alpha=1, radius=0` *(auto face-safe framing when `Jev` `subjectBox` passed!)*
+- **`drawPhotoPrint(ctx, img, x, y, w, h, opts = {})`** — `[TOP-LEFT]` *(x, y is top-left, NOT center!)* opts: `angle=0, border=16, zoom=1.04, panX=0.5, panY=0.25, subjectBox?, headBias=-0.04, filter="contrast(1.08) sepia(0.16)", tape=true, paper="#F5EFE3", alpha=1`
+- **`drawVideoCover(ctx, frames, t, shotStart, x, y, w, h, opts = {})`** — `[TOP-LEFT]` deterministic pre-extracted frame sequence player (`fps=24, loop=false, vintageFrame=false, pad=14, zoom=1, filter=""`)
 - **`drawPaperTearWipe(ctx, imgBefore, imgAfter, p, W = 1920, H = 1080, opts = {})`** — opts: `{ before, after }`
 - **`drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect, highlights, opts = {})`** — `cropRect=[sx,sy,sw,sh]`; `highlights=[{t0,t1,x,y,w,h,color?,border?,borderWidth?,radius?}]` *(clean borderless soft yellow `rgba(255,226,82,0.62)` multiply sweep; `border` draws only if passed as explicit CSS color string)*; opts: `urlLabel="source.org", badge="VERIFIED SOURCE", tilt=-0.01, paperTint=true, paperColor=PAL.docWhite, bgBlur=8, bgGrade="editorial_clean", dimOthers=0`
+- **`drawDeclassifiedDoc(ctx, stage, img, t, start, end, cropRect, highlights, opts = {})`** — investigative desk card (aged folder backing, masking tape, 3D shadow, multiply highlighter sweeps, optional peeling `redactionBars[]`); opts: `stamp="OFFICIAL RECORD", sourceLabel="PUBLIC ARCHIVE", tilt=-0.022, paper="#EFE5CE", bgBlur=10`
+- **`withMotionBlur(ctx, t, start, end, drawFn, opts = {})`** — deterministic 5-tap shutter blur ONLY inside active `[start, end]` slam/entry window (`taps=5, shutter=0.022`; zero cost when settled!)
+- **`drawWhipTransition(ctx, drawA, drawB, p, opts = {})`** — directional whip-pan smear (`dir="left"|"right"|"up"|"down", taps=4, smear=96`)
+- **`drawZoomThrough(ctx, drawA, drawB, p, opts = {})`** — camera dive match-cut into `[focusX, focusY]` (`maxScale=2.6, startScale=0.65`)
+- **`drawContinuousMapShot(ctx, stage, geoData, stops, t, opts = {})`** — single smooth multi-country camera flight (`stops:[{t, lon, lat, scale, label?, iso?, color?, arcFrom?, pinColor?}]`; `DataMeet India` always ON TOP)
 
 ## Typography, Cards, Stamps & Subtitles
 - **`drawHeader(stage, kicker, title, opts = {})`** — `[TOP-LEFT]` opts: `dark=true, alpha=1, x=96, y=78, kickerColor=PAL.goldBright, maxWidth=1400`

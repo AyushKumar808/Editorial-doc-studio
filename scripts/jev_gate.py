@@ -653,6 +653,131 @@ def screen_video_frames(
     }
 
 
+VISUAL_TYPE_OPTIONS = {
+    "moving_video": "Action, movement, atmosphere, industry, traffic, crowd, city energy, rocket launch, or real-time mood B-roll.",
+    "archival_photo": "Specific historical person/leader, exact past year/event (e.g. 1947/1949/1979), portrait, or authentic vintage moment.",
+    "proof_screenshot": "Law, rule, government policy, official approval count, report quote, court order, or factual claim needing on-screen document proof.",
+    "data_chart": "Numbers, currency figures, percentages, ratios (e.g. 5.3x gap), multi-year growth/decline, GDP, inflation, debt, or quantitative comparison.",
+    "animated_map": "Geography, countries, borders, trade routes, migration paths, spatial distances, or regional spread.",
+}
+
+SOURCE_HINT_OPTIONS = {
+    "pixabay_video": "Modern generic moving B-roll (city, traffic, office, money, factory, crowd, sky).",
+    "archive_newsreel": "Vintage black-and-white historical reel (1920s-1980s war, industry, politics, newsreel).",
+    "nasa_video": "Space, Earth from orbit, rockets, satellites, or scientific visualization video.",
+    "commons_photo": "Named historic leader, real past event, landmark, museum/archival photograph.",
+    "pixabay_photo": "Modern generic editorial still photograph (office, laptop, road, finance).",
+    "api_data_chart": "World Bank / Our World in Data / IMF time-series dataset for charts or counters.",
+    "pdf_or_portal": "Official PDF, Supreme Court, PIB, PRS, RBI, IMF report, Wayback, or Wikipedia proof page.",
+    "map_engine": "Bundled Natural Earth + official DataMeet India animated vector map.",
+}
+
+
+def audit_shot_plan(plan: dict) -> dict:
+    """
+    BLIND Independent Critic for `shot_plan.json` (Director -> Jev -> Disputed-Only Loop):
+    Hides Main AI's `chosen_type` / `source_hint` / `mood` from Jev so there is ZERO anchoring bias!
+    Compares Jev's blind vote vs Main AI's choice in Python:
+      - AUTO_LOCKED: AI == Jev AND confidence >= pass_thresh
+      - DISPUTED:    AI != Jev OR confidence < pass_thresh (escalate ONLY these to Main AI!)
+    """
+    cfg = get_config()
+    shots = plan.get("shots") or []
+    locked = []
+    disputed = []
+    mode_used = "fallback_no_key" if not cfg["api_key"] else "jev_live"
+
+    for idx, sh in enumerate(shots):
+        sid = str(sh.get("id") or f"s{idx + 1:02d}")
+        narration = str(sh.get("narration") or "").strip()
+        era = str(sh.get("era") or "").strip()
+        ai_type = str(sh.get("chosen_type") or "").strip()
+        ai_source = str(sh.get("source_hint") or "").strip()
+        ai_mood = str(sh.get("mood") or "").strip()
+
+        if not cfg["api_key"]:
+            disputed.append({
+                "id": sid, "t": sh.get("t"), "end": sh.get("end"), "narration": narration,
+                "ai_choice": ai_type, "ai_source": ai_source,
+                "status": "GREY_ZONE", "reason": "TYPESAFE_API_KEY blank — manual/fallback review",
+            })
+            continue
+
+        # STRICTLY BLIND: do NOT include chosen_type / source_hint / mood / reason inside state!
+        state = {"narration_line": narration}
+        if era:
+            state["era_hint"] = era
+        questions = {
+            "best_visual": {
+                "type": "choice",
+                "instructions": "Which single visual format communicates `narration_line` most clearly and authoritatively in a serious documentary?",
+                "criteria": VISUAL_TYPE_OPTIONS,
+            },
+            "best_source": {
+                "type": "choice",
+                "instructions": "Which source category best supplies the asset for `narration_line`?",
+                "criteria": SOURCE_HINT_OPTIONS,
+            },
+            "mood": {
+                "type": "choice",
+                "instructions": "Which single documentary mood best fits `narration_line`?",
+                "criteria": MOOD_OPTIONS,
+            },
+        }
+        res = _call_systemone(state, questions, task="audit_plan")
+        if not res["ok"]:
+            mode_used = res["mode"]
+            disputed.append({
+                "id": sid, "t": sh.get("t"), "end": sh.get("end"), "narration": narration,
+                "ai_choice": ai_type, "ai_source": ai_source,
+                "status": "GREY_ZONE", "reason": res.get("reason", "jev_error"),
+            })
+            continue
+
+        mode_used = res["mode"]
+        bv = res["answers"]["best_visual"]
+        bs = res["answers"]["best_source"]
+        md = res["answers"]["mood"]
+        jev_type = bv["choice"]
+        jev_conf = float(bv["confidence"])
+        jev_source = bs["choice"]
+        jev_mood = md["choice"]
+
+        if ai_type == jev_type and jev_conf >= cfg["pass_thresh"]:
+            locked.append({
+                "id": sid, "t": sh.get("t"), "end": sh.get("end"),
+                "chosen_type": ai_type,
+                "source_hint": ai_source or jev_source,
+                "mood": ai_mood or jev_mood,
+                "jev_mood": jev_mood,
+                "jev_conf": round(jev_conf, 3),
+                "status": "AUTO_LOCKED",
+            })
+        else:
+            why = "type_mismatch" if ai_type != jev_type else f"low_confidence({jev_conf:.2f})"
+            disputed.append({
+                "id": sid, "t": sh.get("t"), "end": sh.get("end"),
+                "narration": narration,
+                "ai_choice": ai_type,
+                "ai_source": ai_source,
+                "jev_choice": jev_type,
+                "jev_conf": round(jev_conf, 3),
+                "jev_source": jev_source,
+                "jev_mood": jev_mood,
+                "status": "DISPUTED",
+                "reason": why,
+            })
+
+    return {
+        "mode": mode_used,
+        "total_shots": len(shots),
+        "auto_locked_count": len(locked),
+        "disputed_count": len(disputed),
+        "locked": locked,
+        "disputed": disputed,
+    }
+
+
 def main():
     p = argparse.ArgumentParser(description="TypeSafe AI Jev 1.14 external decision gatekeeper")
     sp = p.add_subparsers(dest="cmd", required=True)
@@ -681,6 +806,10 @@ def main():
     qa = sp.add_parser("qa-frame", help="Pre-triage a single rendered QA frame")
     qa.add_argument("--image", required=True)
     qa.add_argument("--expected", default="")
+
+    ap = sp.add_parser("audit-plan", help="Blind Jev critic over shot_plan.json -> returns AUTO_LOCKED + DISPUTED only")
+    ap.add_argument("--plan", required=True, help="Path to shot_plan.json")
+    ap.add_argument("--out", help="Optional output JSON report path")
 
     args = p.parse_args()
     if args.cmd == "status":
@@ -716,6 +845,20 @@ def main():
         print(json.dumps(tag_mood(args.text), indent=2, ensure_ascii=False))
     elif args.cmd == "qa-frame":
         print(json.dumps(triage_qa_frame(args.image, args.expected), indent=2, ensure_ascii=False))
+    elif args.cmd == "audit-plan":
+        plan_data = json.loads(Path(args.plan).read_text(encoding="utf-8-sig"))
+        rep = audit_shot_plan(plan_data)
+        if args.out:
+            out_p = Path(args.out).resolve()
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(json.dumps(rep, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(json.dumps({
+            "mode": rep["mode"],
+            "total_shots": rep["total_shots"],
+            "auto_locked_count": rep["auto_locked_count"],
+            "disputed_count": rep["disputed_count"],
+            "disputed": rep["disputed"],
+        }, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

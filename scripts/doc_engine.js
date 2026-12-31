@@ -548,9 +548,32 @@ export function impactShake(t, hitTimes, amp = 14) {
   return [dx, dy];
 }
 
+// Convert Jev 1.14 `subject_box` ({norm:{left,top,right,bottom}} or {x,y,w,h}) into safe panX/panY framing.
+function _panFromSubjectBox(img, opts, defaultX, defaultY) {
+  let panX = opts.panX ?? defaultX;
+  let panY = opts.panY ?? defaultY;
+  const sb = opts.subjectBox;
+  if (!sb || !img || !img.width || !img.height) return [panX, panY];
+  let cx, cy;
+  if (sb.norm && typeof sb.norm.left === "number") {
+    cx = (sb.norm.left + sb.norm.right) * 0.5;
+    cy = (sb.norm.top + sb.norm.bottom) * 0.5;
+  } else if (typeof sb.x === "number" && typeof sb.w === "number") {
+    cx = (sb.x + sb.w * 0.5) / img.width;
+    cy = (sb.y + sb.h * 0.5) / img.height;
+  } else {
+    return [panX, panY];
+  }
+  const headBias = opts.headBias ?? -0.04; // slight upward bias keeps foreheads safe!
+  panX = opts.panX !== undefined ? opts.panX : clamp(cx, 0, 1);
+  panY = opts.panY !== undefined ? opts.panY : clamp(cy + headBias, 0, 1);
+  return [panX, panY];
+}
+
 export function drawCover(ctx, img, x, y, w, h, opts = {}) {
-  const { zoom = 1.0, panX = 0.5, panY = 0.5, filter = "none", alpha = 1, radius = 0 } = opts;
+  const { zoom = 1.0, filter = "none", alpha = 1, radius = 0 } = opts;
   if (!img) return;
+  const [panX, panY] = _panFromSubjectBox(img, opts, 0.5, 0.5);
   ctx.save();
   ctx.globalAlpha *= alpha;
   ctx.beginPath();
@@ -567,7 +590,8 @@ export function drawCover(ctx, img, x, y, w, h, opts = {}) {
 }
 
 export function drawPhotoPrint(ctx, img, x, y, w, h, opts = {}) {
-  const { angle = 0, border = 16, zoom = 1.04, panX = 0.5, panY = 0.25, filter = "contrast(1.08) sepia(0.16)", tape = true, paper = "#F5EFE3", alpha = 1 } = opts;
+  const { angle = 0, border = 16, zoom = 1.04, filter = "contrast(1.08) sepia(0.16)", tape = true, paper = "#F5EFE3", alpha = 1 } = opts;
+  const [panX, panY] = _panFromSubjectBox(img, opts, 0.5, 0.25);
   ctx.save();
   ctx.globalAlpha *= alpha;
   ctx.translate(x + w * 0.5, y + h * 0.5);
@@ -1790,4 +1814,222 @@ export function drawVideoCover(ctx, frames, t, shotStart, x, y, w, h, opts = {})
     filter: opts.filter || "",
   });
   return img;
+}
+
+// =====================================================================
+// PHASE 5 CINEMA POLISH: Motion Blur, Whip-Pan, Zoom-Through,
+// Continuous Multi-Stop Map Flight & Declassified Document Desk Card
+// =====================================================================
+
+// Deterministic 5-tap shutter blur ONLY inside [start, end] active slam/entry window.
+// Settled frames draw ONCE at full sharpness and zero extra CPU cost!
+export function withMotionBlur(ctx, t, start, end, drawFn, opts = {}) {
+  if (t < start || t > end) {
+    drawFn(t);
+    return;
+  }
+  const taps = Math.max(3, opts.taps ?? 5);
+  const shutter = opts.shutter ?? 0.022;
+  const baseAlpha = ctx.globalAlpha;
+  const stepAlpha = 1 / taps;
+  ctx.save();
+  try {
+    for (let i = 0; i < taps; i++) {
+      const off = ((i / (taps - 1)) - 0.5) * shutter;
+      ctx.globalAlpha = baseAlpha * (i === Math.floor(taps / 2) ? Math.min(1, stepAlpha * 1.6) : stepAlpha * 0.85);
+      drawFn(clamp(t + off, start, end));
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
+// Directional whip-pan transition between drawA(ctx) and drawB(ctx) with smear taps.
+export function drawWhipTransition(ctx, drawA, drawB, p, opts = {}) {
+  const W = opts.W ?? 1920, H = opts.H ?? 1080;
+  const dir = opts.dir || "left";
+  const u = eio(clamp(p, 0, 1));
+  const vx = dir === "left" ? -1 : (dir === "right" ? 1 : 0);
+  const vy = dir === "up" ? -1 : (dir === "down" ? 1 : 0);
+  const speed = Math.sin(u * Math.PI);
+  const taps = speed > 0.12 ? (opts.taps ?? 4) : 1;
+  const smear = (opts.smear ?? 96) * speed;
+  for (let i = 0; i < taps; i++) {
+    const k = taps === 1 ? 0 : ((i / (taps - 1)) - 0.5);
+    const al = taps === 1 ? 1 : (1 / taps) * 1.15;
+    const dx = vx * (u * W + k * smear);
+    const dy = vy * (u * H + k * smear);
+    ctx.save();
+    ctx.globalAlpha *= clamp(al, 0, 1);
+    ctx.translate(dx, dy);
+    drawA(ctx);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha *= clamp(al, 0, 1);
+    ctx.translate(dx - vx * W, dy - vy * H);
+    drawB(ctx);
+    ctx.restore();
+  }
+}
+
+// Camera dive match-cut: zooms into [focusX, focusY] on A while B resolves from behind.
+export function drawZoomThrough(ctx, drawA, drawB, p, opts = {}) {
+  const W = opts.W ?? 1920, H = opts.H ?? 1080;
+  const fx = opts.focusX ?? W * 0.5;
+  const fy = opts.focusY ?? H * 0.5;
+  const u = eio(clamp(p, 0, 1));
+  const scaleA = lerp(1.0, opts.maxScale ?? 2.6, Easing.easeInCubic(u));
+  const scaleB = lerp(opts.startScale ?? 0.65, 1.0, Easing.easeOutCubic(u));
+  ctx.save();
+  ctx.translate(fx, fy);
+  ctx.scale(scaleB, scaleB);
+  ctx.translate(-fx, -fy);
+  ctx.globalAlpha *= smoothstep(0.18, 0.92, u);
+  drawB(ctx);
+  ctx.restore();
+
+  if (u < 0.96) {
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.scale(scaleA, scaleA);
+    ctx.translate(-fx, -fy);
+    ctx.globalAlpha *= 1 - smoothstep(0.28, 0.94, u);
+    drawA(ctx);
+    ctx.restore();
+  }
+}
+
+// Single smooth multi-country map camera flight (zero choppy map cuts!).
+// stops: [{ t, lon, lat, scale, label?, iso?, color?, arcFrom?: [lon,lat], pinColor? }]
+export function drawContinuousMapShot(ctx, stage, geoData, stops, t, opts = {}) {
+  const list = (stops || []).slice().sort((a, b) => a.t - b.t);
+  if (!list.length) return null;
+  const W = stage.W ?? 1920, H = stage.H ?? 1080;
+  let lon = list[0].lon, lat = list[0].lat, sc = list[0].scale ?? 22;
+  for (let i = 0; i < list.length - 1; i++) {
+    const a = list[i], b = list[i + 1];
+    if (t >= a.t && t <= b.t) {
+      const u = eio(prog(t, a.t, b.t));
+      lon = lerp(a.lon, b.lon, u);
+      lat = lerp(a.lat, b.lat, u);
+      sc = lerp(a.scale ?? 22, b.scale ?? 22, u);
+      break;
+    }
+    if (t > b.t) {
+      lon = b.lon; lat = b.lat; sc = b.scale ?? 22;
+    }
+  }
+  const proj = makeGeoProj(lon, lat, sc, W * 0.5, H * 0.5);
+  const hl = Object.assign({}, opts.highlight || {});
+  for (const s of list) {
+    if (s.iso && t >= s.t - 0.6) {
+      const a = smoothstep(s.t - 0.6, s.t + 0.3, t);
+      hl[s.iso] = { fill: s.color || PAL.accentA, alpha: a * (s.isoAlpha ?? 0.86) };
+    }
+  }
+  drawPlate(ctx, opts.plate || "slate", W, H);
+  drawWorldMap(ctx, geoData, proj, {
+    landFill: opts.landFill || "#203647",
+    landAlpha: opts.landAlpha ?? 0.82,
+    highlight: hl,
+    graticule: opts.graticule ?? true,
+  });
+  for (const s of list) {
+    if (s.arcFrom && t >= s.t - 0.9) {
+      const ap = eo(prog(t, s.t - 0.9, s.t + 0.2));
+      drawGeoArc(ctx, proj, s.arcFrom, [s.lon, s.lat], ap, { color: s.pinColor || PAL.goldBright, width: 4.5 });
+    }
+    if (s.label && t >= s.t - 0.25) {
+      const alpha = smoothstep(s.t - 0.25, s.t + 0.2, t);
+      drawCityPin(stage, proj, s.lon, s.lat, s.label, {
+        color: s.pinColor || PAL.goldBright,
+        t, alpha, pulse: true, bg: "rgba(12,16,22,0.82)",
+      });
+    }
+  }
+  return proj;
+}
+
+// Investigative documentary desk card for declassified PDFs / memos / newspaper proof scans.
+export function drawDeclassifiedDoc(ctx, stage, img, t, start, end, cropRect, highlights, opts = {}) {
+  const W = stage.W ?? 1920, H = stage.H ?? 1080;
+  const {
+    stamp = "OFFICIAL RECORD",
+    sourceLabel = "PUBLIC ARCHIVE",
+    tilt = -0.022,
+    paper = "#EFE5CE",
+    bgBlur = 10,
+    redactionBars = [],
+  } = opts;
+  const bgSrc = bgBlur > 0 ? getBlurredImage(img, bgBlur) : img;
+  drawCover(ctx, bgSrc, 0, 0, W, H, { zoom: 1.05, filter: gradeFilter("archival_history", "brightness(0.24) grayscale(0.65)") });
+  const p = prog(t, start, end);
+  const entry = eo(prog(t, start, start + 0.35));
+  const [sx, sy, sw, sh] = cropRect || [0, 0, img.width, img.height];
+  const ratio = Math.max(0.45, sw / Math.max(1, sh));
+  const maxW = 1280, maxH = 740;
+  const cw = ratio >= maxW / maxH ? maxW : Math.round(maxH * ratio);
+  const ch = ratio >= maxW / maxH ? Math.round(maxW / ratio) : maxH;
+  const cx = W * 0.5, cy = H * 0.465;
+
+  ctx.save();
+  ctx.translate(cx, cy + lerp(48, 0, entry));
+  ctx.rotate(tilt + lerp(-0.025, 0, entry));
+  ctx.scale(lerp(0.95, 1.03, eo(p)), lerp(0.95, 1.03, eo(p)));
+
+  // Soft 3D desk shadow + aged manila backing folder
+  ctx.shadowColor = "rgba(0,0,0,0.68)";
+  ctx.shadowBlur = 54;
+  ctx.shadowOffsetY = 26;
+  ctx.fillStyle = "#C6B28B";
+  ctx.fillRect(-cw * 0.5 - 30, -ch * 0.5 - 32, cw + 60, ch + 64);
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+  // Inner aged document sheet
+  ctx.fillStyle = paper;
+  ctx.fillRect(-cw * 0.5 - 12, -ch * 0.5 - 12, cw + 24, ch + 24);
+  ctx.drawImage(img, sx, sy, sw, sh, -cw * 0.5, -ch * 0.5, cw, ch);
+
+  // Soft-yellow multiply highlighter sweeps mapped into cropRect coords
+  const scX = cw / Math.max(1, sw), scY = ch / Math.max(1, sh);
+  for (const hl of highlights || []) {
+    const hp = eo(prog(t, hl.t0 ?? start, hl.t1 ?? (start + 0.8)));
+    if (hp <= 0.01) continue;
+    const hx = -cw * 0.5 + (hl.x - sx) * scX;
+    const hy = -ch * 0.5 + (hl.y - sy) * scY;
+    const hw = hl.w * scX * hp;
+    const hh = hl.h * scY;
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = hl.color || "rgba(255, 226, 82, 0.62)";
+    ctx.beginPath();
+    ctx.roundRect(hx, hy, Math.max(1, hw), Math.max(2, hh), 3);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Optional animated black redaction bars peeling away
+  for (const rb of redactionBars) {
+    const rev = eo(prog(t, rb.revealT0 ?? (end + 1), rb.revealT1 ?? (end + 2)));
+    if (rev >= 0.99) continue;
+    const rx = -cw * 0.5 + (rb.x - sx) * scX;
+    const ry = -ch * 0.5 + (rb.y - sy) * scY;
+    const rw = rb.w * scX * (1 - rev);
+    const rh = rb.h * scY;
+    ctx.fillStyle = "#111318";
+    ctx.fillRect(rx + rb.w * scX * rev, ry, Math.max(0, rw), Math.max(2, rh));
+  }
+
+  // Masking tape strips at top corners
+  ctx.fillStyle = "rgba(244,230,185,0.78)";
+  ctx.save(); ctx.translate(-cw * 0.34, -ch * 0.5 - 12); ctx.rotate(-0.08); ctx.fillRect(-52, -12, 104, 24); ctx.restore();
+  ctx.save(); ctx.translate(cw * 0.34, -ch * 0.5 - 12); ctx.rotate(0.06); ctx.fillRect(-52, -12, 104, 24); ctx.restore();
+  ctx.restore();
+
+  if (sourceLabel) drawArchivalTag(stage, sourceLabel, 96, 72, entry, PAL.goldBright);
+  if (stamp) {
+    const sp = prog(t, start + 0.32, start + 0.58);
+    if (sp > 0) drawRubberStamp(stage, stamp, W - 290, 150, sp, { color: PAL.accentA, angle: -0.11, size: 34, backing: true });
+  }
 }
