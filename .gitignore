@@ -17,6 +17,7 @@ __pycache__/
 # Environment / OS
 .env
 .env.*
+!.env.example
 .DS_Store
 Thumbs.db
 

@@ -309,6 +309,139 @@ def adapter_openverse(query: str) -> tuple[list[dict], str | None]:
         return [], f"openverse:{e}"
 
 
+def adapter_pixabay_photo(query: str, min_width: int = 500, aspect: str | None = None) -> tuple[list[dict], str | None]:
+    """Pixabay Photo API — photo-only, safesearch=true, >=24h cached by media_hub SQLite."""
+    jev_gate.load_env()
+    key = os.environ.get("PIXABAY_API_KEY", "").strip()
+    if not key:
+        return [], "pixabay:key_missing"
+    params = {
+        "key": key,
+        "q": query[:100],
+        "image_type": "photo",
+        "safesearch": "true",
+        "per_page": 12,
+        "min_width": min_width,
+    }
+    if aspect == "landscape":
+        params["orientation"] = "horizontal"
+    elif aspect == "portrait":
+        params["orientation"] = "vertical"
+    url = "https://pixabay.com/api/?" + urllib.parse.urlencode(params)
+    try:
+        data = _http_get_json(url, timeout=20)
+        out = []
+        for hit in data.get("hits") or []:
+            img_url = hit.get("fullHDURL") or hit.get("largeImageURL") or hit.get("webformatURL")
+            page = str(hit.get("pageURL") or "").strip()
+            if not img_url or not page.startswith("https://"):
+                continue
+            tags = str(hit.get("tags") or "").strip()
+            user = str(hit.get("user") or "").strip() or "Pixabay contributor"
+            out.append({
+                "source": "pixabay",
+                "title": f"{tags} (Pixabay #{hit.get('id')})".strip(),
+                "url": img_url,
+                "source_page": page,
+                "w": int(hit.get("imageWidth") or hit.get("webformatWidth") or 0),
+                "h": int(hit.get("imageHeight") or hit.get("webformatHeight") or 0),
+                "license": "Pixabay Content License",
+                "license_url": "https://pixabay.com/service/license-summary/",
+                "artist": f"{user} (via Pixabay)",
+            })
+        return out, None
+    except urllib.error.HTTPError as e:
+        return [], f"pixabay:HTTP {e.code}"
+    except Exception as e:
+        return [], f"pixabay:{e}"
+
+
+def adapter_pexels_photo(query: str, min_width: int = 500, aspect: str | None = None) -> tuple[list[dict], str | None]:
+    """Plug-and-play Pexels Photo API slot (auto-activates when PEXELS_API_KEY is set in .env)."""
+    jev_gate.load_env()
+    key = os.environ.get("PEXELS_API_KEY", "").strip()
+    if not key:
+        return [], "pexels:key_missing"
+    params = {"query": query, "per_page": 10}
+    if aspect == "landscape":
+        params["orientation"] = "landscape"
+    elif aspect == "portrait":
+        params["orientation"] = "portrait"
+    url = "https://api.pexels.com/v1/search?" + urllib.parse.urlencode(params)
+    try:
+        req = urllib.request.Request(url, headers={**UA, "Authorization": key})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8", errors="replace"))
+        out = []
+        for ph in data.get("photos") or []:
+            w, h = int(ph.get("width") or 0), int(ph.get("height") or 0)
+            if w < min_width:
+                continue
+            src = ph.get("src") or {}
+            img_url = src.get("large2x") or src.get("original") or src.get("large")
+            page = str(ph.get("url") or "").strip()
+            if not img_url or not page.startswith("https://"):
+                continue
+            out.append({
+                "source": "pexels",
+                "title": str(ph.get("alt") or f"Pexels #{ph.get('id')}").strip(),
+                "url": img_url,
+                "source_page": page,
+                "w": w, "h": h,
+                "license": "Pexels License",
+                "license_url": "https://www.pexels.com/license/",
+                "artist": f"{ph.get('photographer') or 'Pexels contributor'} (via Pexels)",
+            })
+        return out, None
+    except urllib.error.HTTPError as e:
+        return [], f"pexels:HTTP {e.code}"
+    except Exception as e:
+        return [], f"pexels:{e}"
+
+
+def adapter_unsplash_photo(query: str, min_width: int = 500, aspect: str | None = None) -> tuple[list[dict], str | None]:
+    """Plug-and-play Unsplash API slot (auto-activates when UNSPLASH_ACCESS_KEY is set in .env)."""
+    jev_gate.load_env()
+    key = os.environ.get("UNSPLASH_ACCESS_KEY", "").strip()
+    if not key:
+        return [], "unsplash:key_missing"
+    params = {"query": query, "per_page": 10}
+    if aspect == "landscape":
+        params["orientation"] = "landscape"
+    elif aspect == "portrait":
+        params["orientation"] = "portrait"
+    url = "https://api.unsplash.com/search/photos?" + urllib.parse.urlencode(params)
+    try:
+        req = urllib.request.Request(url, headers={**UA, "Authorization": f"Client-ID {key}"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8", errors="replace"))
+        out = []
+        for it in data.get("results") or []:
+            w, h = int(it.get("width") or 0), int(it.get("height") or 0)
+            if w < min_width:
+                continue
+            img_url = (it.get("urls") or {}).get("regular") or (it.get("urls") or {}).get("full")
+            page = str((it.get("links") or {}).get("html") or "").strip()
+            user = (it.get("user") or {}).get("name") or "Unsplash contributor"
+            if not img_url or not page.startswith("https://"):
+                continue
+            out.append({
+                "source": "unsplash",
+                "title": str(it.get("alt_description") or it.get("description") or f"Unsplash #{it.get('id')}").strip(),
+                "url": img_url,
+                "source_page": page,
+                "w": w, "h": h,
+                "license": "Unsplash License",
+                "license_url": "https://unsplash.com/license",
+                "artist": f"{user} (via Unsplash)",
+            })
+        return out, None
+    except urllib.error.HTTPError as e:
+        return [], f"unsplash:HTTP {e.code}"
+    except Exception as e:
+        return [], f"unsplash:{e}"
+
+
 def adapter_gdelt(query: str, max_records: int = 10, extract_text: bool = False) -> tuple[list[dict], str | None]:
     url = "https://api.gdeltproject.org/api/v2/doc/doc?" + urllib.parse.urlencode({
         "query": query, "mode": "artlist", "maxrecords": max_records, "format": "json", "sort": "HybridRel",
@@ -411,6 +544,12 @@ def search_photos(
         for s in src_list:
             if s == "commons":
                 c, err = adapter_commons(query, min_width=min_width, aspect=aspect)
+            elif s == "pixabay":
+                c, err = adapter_pixabay_photo(query, min_width=min_width, aspect=aspect)
+            elif s == "pexels":
+                c, err = adapter_pexels_photo(query, min_width=min_width, aspect=aspect)
+            elif s == "unsplash":
+                c, err = adapter_unsplash_photo(query, min_width=min_width, aspect=aspect)
             elif s == "loc":
                 c, err = adapter_loc(query, min_width=min_width)
             elif s == "archive":
@@ -420,7 +559,7 @@ def search_photos(
             else:
                 c, err = [], f"unknown_source:{s}"
             raw_cands.extend(c)
-            if err:
+            if err and not err.endswith(":key_missing"):
                 errors.append(err)
         if raw_cands:
             _cache_put(ck, "photo", raw_cands)
@@ -541,7 +680,8 @@ def main():
 
     ph = sp.add_parser("photo")
     ph.add_argument("--query", required=True)
-    ph.add_argument("--sources", default="commons,loc,archive,openverse")
+    ph.add_argument("--mode", choices=["auto", "historical", "modern"], default="auto")
+    ph.add_argument("--sources", default="", help="Override comma-separated sources (default depends on --mode)")
     ph.add_argument("--min-width", type=int, default=500)
     ph.add_argument("--aspect", choices=["landscape", "portrait"])
     ph.add_argument("--limit", type=int, default=6)
@@ -564,9 +704,17 @@ def main():
     args = p.parse_args()
     if args.cmd == "photo":
         use_jev = False if args.no_jev else (True if args.use_jev else None)
+        if args.sources.strip():
+            src_list = [s.strip() for s in args.sources.split(",") if s.strip()]
+        elif args.mode == "modern":
+            src_list = ["pixabay", "pexels", "unsplash", "commons"]
+        elif args.mode == "historical":
+            src_list = ["commons", "loc", "archive", "openverse"]
+        else:
+            src_list = ["commons", "pixabay", "pexels", "unsplash", "loc", "archive", "openverse"]
         res = search_photos(
             query=args.query,
-            sources=[s.strip() for s in args.sources.split(",") if s.strip()],
+            sources=src_list,
             min_width=args.min_width,
             aspect=args.aspect,
             limit=args.limit,

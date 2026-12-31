@@ -147,8 +147,9 @@ def receipt(p, aid):
     rec = read(p / "assets" / (safe_id(aid) + ".receipt.json"))
     require(rec["id"] == aid and https(rec["source_page"]), f"{aid}: invalid source")
     name = rec["file"]
+    allowed_ext = r"\.mp4" if rec.get("kind") == "video" else r"\.(?:jpg|jpeg|png|webp)"
     require(
-        re.fullmatch(re.escape(aid) + r"\.(?:jpg|jpeg|png|webp)", name, re.I),
+        re.fullmatch(re.escape(aid) + allowed_ext, name, re.I),
         f"{aid}: invalid filename",
     )
     require(rec["sha256"] == digest(p / "assets" / name), f"{aid}: source hash mismatch")
@@ -253,13 +254,19 @@ def verify_asset(p, a):
 
     aid = safe_id(a["id"])
     kind = a.get("kind")
-    require(kind in ("photo", "screenshot", "ai", "original"), f"{aid}: missing or invalid media kind")
+    require(kind in ("photo", "screenshot", "video", "ai", "original"), f"{aid}: missing or invalid media kind")
     require(plain(a.get("title")) and _valid_artist(a), f"{aid}: missing title/artist")
-    require(re.fullmatch(r"[\w.-]+\.(?:png|jpe?g|webp)", a["file"], re.I), f"{aid}: unsafe asset path")
+    ext_pat = r"\.mp4" if kind == "video" else r"\.(?:png|jpe?g|webp)"
+    require(re.fullmatch(r"[\w.-]+" + ext_pat, a["file"], re.I), f"{aid}: unsafe asset path")
     file = p / "assets" / a["file"]
     require(a.get("sha256") == digest(file), f"{aid}: media hash mismatch")
-    with Image.open(file) as im:
-        im.verify()
+    if kind == "video":
+        info = probe(file)
+        vs = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), None)
+        require(vs and int(vs.get("width") or 0) > 0 and float(vs.get("duration") or info.get("format", {}).get("duration") or 0) > 0.3, f"{aid}: invalid video stream")
+    else:
+        with Image.open(file) as im:
+            im.verify()
     if kind in ("ai", "original"):
         require(a.get("license") == "Original", f"{aid}: supply original work disclosure")
         return
@@ -287,7 +294,7 @@ def verify_asset(p, a):
     )
     require(
         re.fullmatch(
-            r"CC[ -]BY(?:[ -]SA)?[ -][234]\.0|CC0(?: 1\.0)?|CC-Zero|PD(?:-old(?:-\d+)?|-US(?:-expired|-Gov)?|-China|-India)?|Public[ -]domain(?: mark)?|GODL-India",
+            r"CC[ -]BY(?:[ -]SA)?[ -][234]\.0|CC0(?: 1\.0)?|CC-Zero|PD(?:-old(?:-\d+)?|-US(?:-expired|-Gov)?|-China|-India)?|Public[ -]domain(?: mark)?|GODL-India|Pixabay Content License|Pexels License|Unsplash License",
             lic,
             re.I,
         ),
@@ -302,6 +309,12 @@ def verify_asset(p, a):
             and url.path.rstrip("/") == f"/licenses/{slug}/{lic[-3:]}",
             f"{aid}: wrong license URL",
         )
+    if lic.lower() == "pixabay content license":
+        require((urlsplit(a.get("source_page", "")).hostname or "").lower().endswith("pixabay.com"), f"{aid}: Pixabay license requires pixabay.com source_page")
+    elif lic.lower() == "pexels license":
+        require((urlsplit(a.get("source_page", "")).hostname or "").lower().endswith("pexels.com"), f"{aid}: Pexels license requires pexels.com source_page")
+    elif lic.lower() == "unsplash license":
+        require((urlsplit(a.get("source_page", "")).hostname or "").lower().endswith("unsplash.com"), f"{aid}: Unsplash license requires unsplash.com source_page")
     if kind == "photo":
         src_host = (urlsplit(rec["source_page"]).hostname or "").lower()
         dl_host = (urlsplit(rec["download_url"]).hostname or "").lower()
@@ -315,12 +328,21 @@ def verify_asset(p, a):
             and src_host in INSTITUTIONAL_PD_HOSTS
             and is_institutional_pd(a)
         )
+        valid_stock = rec.get("method") in ("pixabay", "pexels", "unsplash") and src_host.endswith(("pixabay.com", "pexels.com", "unsplash.com"))
         require(
-            (valid_commons or valid_inst)
+            (valid_commons or valid_inst or valid_stock)
             and https(rec["download_url"])
             and a["download_url"] == rec["download_url"],
-            f"{aid}: photo lacks verified archival download evidence",
+            f"{aid}: photo lacks verified archival/stock download evidence",
         )
+    elif kind == "video":
+        valid_methods = ("pixabay_video", "pexels_video", "archive_pd", "commons_video", "nasa_pd")
+        require(
+            rec.get("method") in valid_methods and https(rec.get("download_url", "")) and a.get("download_url") == rec.get("download_url"),
+            f"{aid}: video lacks verified commercial-safe download evidence",
+        )
+        require(number(rec.get("motion_delta", 0)) >= 1.2, f"{aid}: video failed anti-fake motion check (delta < 1.2)")
+        require(rec.get("framing") in ("full_bleed", "vintage_frame"), f"{aid}: video missing framing tag")
     else:
         require(
             rec["method"] in ("browser", "pdf_proof") and https(rec["final_url"]) and rec["text"].strip(),
@@ -370,7 +392,7 @@ def coverage(p, shots, media, metrics):
         dur += dt
         ids = s.get("media_ids", [])
         kinds = [media[k]["kind"] for k in ids]
-        sourced = sum(k in ("photo", "screenshot") for k in kinds)
+        sourced = sum(k in ("photo", "screenshot", "video") for k in kinds)
         if sourced:
             real += dt
         if "ai" in kinds:

@@ -149,10 +149,11 @@ def _cache_put(cache_key: str, model: str, task: str, resp: dict):
         pass
 
 
-def prepare_image_b64(image_path: str | Path) -> tuple[dict, dict, str]:
+def prepare_image_b64(image_path: str | Path, max_side: int | None = None) -> tuple[dict, dict, str]:
     """
     EXIF-orient, resize/pad strictly into TypeSafe limits (280..1568 px, 78.4k..2.45M px),
     and return (asset_dict, transform_meta_for_box_unpad, file_sha256).
+    Pass `max_side=768` for low-cost screening when high-res `box` coords aren't needed.
     """
     p = Path(image_path)
     raw_bytes = p.read_bytes()
@@ -161,8 +162,9 @@ def prepare_image_b64(image_path: str | Path) -> tuple[dict, dict, str]:
         im = ImageOps.exif_transpose(raw).convert("RGB")
     orig_w, orig_h = im.size
 
-    # Scale down if any side exceeds MAX_SIDE
-    scale = min(1.0, MAX_SIDE / max(orig_w, orig_h))
+    cap_side = max(MIN_SIDE, min(MAX_SIDE, int(max_side))) if max_side else MAX_SIDE
+    # Scale down if any side exceeds cap_side
+    scale = min(1.0, cap_side / max(orig_w, orig_h))
     nw, nh = max(1, int(round(orig_w * scale))), max(1, int(round(orig_h * scale)))
     # Scale up slightly if both sides are small enough and area < MIN_PIXELS
     if max(nw, nh) < MIN_SIDE:
@@ -320,6 +322,7 @@ def screen_photo(
     narration: str = "",
     choices: dict[str, str] | None = None,
     locate_subject: str | None = None,
+    max_side: int | None = None,
 ) -> dict:
     """
     4+1 photo screening + parallel fit/quality/box in ONE Jev call.
@@ -333,7 +336,7 @@ def screen_photo(
             "decision": "GREY_ZONE",
             "reason": "TYPESAFE_API_KEY blank in .env — using free local fallback",
         }
-    asset, meta, img_sha = prepare_image_b64(image_path)
+    asset, meta, img_sha = prepare_image_b64(image_path, max_side=max_side)
     # Deterministic state ref key for cache stability
     ref_token = "IMG_CANDIDATE_01"
     state = {
@@ -600,6 +603,53 @@ def triage_qa_frame(image_path: str | Path, expected_desc: str = "") -> dict:
         "clean_prob": round(clean_p, 3),
         "issue_type": iss["choice"],
         "issue_confidence": round(float(iss["confidence"]), 3),
+    }
+
+
+def screen_video_frames(
+    frame_paths: list[str | Path],
+    query: str,
+    narration: str = "",
+    max_side: int = 768,
+) -> dict:
+    """
+    Screen 3 extracted video keyframes (15%, 50%, 85%) via Jev 1.14 at lightweight `max_side=768`.
+    Strict clip-level rule:
+      - ANY frame AUTO_REJECT -> whole clip AUTO_REJECT (catches mid-clip watermark/wrong scene/cartoon)
+      - ALL frames AUTO_PASS  -> whole clip AUTO_PASS
+      - Otherwise             -> GREY_ZONE (review 3-frame contact strip!)
+    """
+    cfg = get_config()
+    if not cfg["api_key"]:
+        return {"ok": False, "mode": "fallback_no_key", "decision": "GREY_ZONE", "frames": []}
+    if not frame_paths:
+        return {"ok": False, "mode": "no_frames", "decision": "GREY_ZONE", "frames": []}
+    frame_results = []
+    for fp in frame_paths:
+        r = screen_photo(
+            fp,
+            query=query,
+            narration=narration or query,
+            max_side=max_side,
+        )
+        r["frame"] = Path(fp).name
+        frame_results.append(r)
+    decs = [r.get("decision", "GREY_ZONE") for r in frame_results]
+    if any(d == "AUTO_REJECT" for d in decs):
+        final_dec = "AUTO_REJECT"
+    elif all(d == "AUTO_PASS" for d in decs):
+        final_dec = "AUTO_PASS"
+    else:
+        final_dec = "GREY_ZONE"
+    scores = [float(r["quality_score"]) for r in frame_results if "quality_score" in r]
+    fits = [float(r["fits_prob"]) for r in frame_results if "fits_prob" in r]
+    return {
+        "ok": all(r.get("ok") for r in frame_results),
+        "mode": frame_results[0].get("mode", "jev_live"),
+        "decision": final_dec,
+        "min_fit_prob": round(min(fits), 3) if fits else 0.0,
+        "avg_quality": round(sum(scores) / len(scores), 2) if scores else 0.0,
+        "frames": frame_results,
     }
 
 

@@ -163,6 +163,20 @@ def main():
                 break
     ok(f"Jev 1.14 (.env): {'TYPESAFE_API_KEY set' if has_ts else 'key blank (free local fallback active — paste in .env to enable)'}")
 
+    for kname, desc in (
+        ("PIXABAY_API_KEY", "Pixabay modern photos + 1080p video ready"),
+        ("PEXELS_API_KEY", "Pexels 4K photo/video slot"),
+        ("UNSPLASH_ACCESS_KEY", "Unsplash photo slot"),
+    ):
+        has_k = bool(os.environ.get(kname, "").strip())
+        if not has_k and os.path.isfile(env_path):
+            for raw in open(env_path, "r", encoding="utf-8-sig").read().splitlines():
+                ln = raw.strip()
+                if ln.startswith(f"{kname}=") and ln.split("=", 1)[1].strip():
+                    has_k = True
+                    break
+        ok(f"Optional Phase 4 ({kname}): {'set — ' + desc if has_k else 'blank (optional slot)'}")
+
     # 2. System binaries
     for bin_name, flag in (("node", "--version"), ("ffmpeg", "-version"), ("ffprobe", "-version")):
         path = shutil.which(bin_name)

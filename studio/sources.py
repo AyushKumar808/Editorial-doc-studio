@@ -75,6 +75,10 @@ def live(p, out, report, metrics):
         if a["kind"] == "photo":
             recheck_photo(a, local_path=p / "assets" / a["file"], rec=receipt(p, key))
             photos += 1
+        elif a["kind"] == "video":
+            rec_v = receipt(p, key)
+            require(rec_v.get("method") in ("pixabay_video", "pexels_video", "archive_pd", "commons_video", "nasa_pd"), f"{key}: unverified video method")
+            require(float(rec_v.get("motion_delta") or 0) >= 1.2, f"{key}: video motion_delta below threshold")
         elif a["kind"] == "screenshot":
             require(key in sources, f"{key}: on-screen proof needs a fact linked by source_id")
             sources.add(key)

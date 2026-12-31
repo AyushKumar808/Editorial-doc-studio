@@ -1761,3 +1761,33 @@ export function drawCutoutParallax(ctx, stage, bgImg, cutoutImg, opts = {}) {
     drawArchivalTag(stage, kicker, 96, 78, 1, kickerColor);
   }
 }
+
+// Deterministic frame-sequence video drawer for short 2-4s Polaroid / split-screen clips
+// (pre-extracted via `fetch_licensed_video.py --extract-frames` into assets/_frames/<id>/0001.jpg).
+export function drawVideoCover(ctx, frames, t, shotStart, x, y, w, h, opts = {}) {
+  if (!Array.isArray(frames) || frames.length === 0) return null;
+  const fps = opts.fps ?? 24;
+  const rawIdx = Math.max(0, Math.floor((t - shotStart) * fps));
+  const idx = opts.loop ? (rawIdx % frames.length) : clamp(rawIdx, 0, frames.length - 1);
+  const img = frames[idx];
+  if (!img) return null;
+  const vintage = !!opts.vintageFrame;
+  if (vintage) {
+    ctx.save();
+    const pad = opts.pad ?? 14;
+    ctx.shadowColor = "rgba(0,0,0,0.48)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = opts.matteColor || "#EDE5CE";
+    ctx.fillRect(x - pad, y - pad, w + pad * 2, h + pad * 2);
+    ctx.restore();
+  }
+  drawCover(ctx, img, x, y, w, h, {
+    zoom: opts.zoom ?? 1,
+    panX: opts.panX ?? 0,
+    panY: opts.panY ?? 0,
+    radius: opts.radius ?? 0,
+    filter: opts.filter || "",
+  });
+  return img;
+}
