@@ -17,6 +17,15 @@ from timeline_to_cues import main as build_audio_sheet, run_verify
 from mix_real_audio import music_gain
 
 
+class AmbientCueTests(unittest.TestCase):
+    def test_ambient_is_a_continuous_bed(self):
+        from timeline_to_cues import build_cue
+        cue,missing=build_cue({"sfx":"amb_city_distant","t":2,"loop_to":5}, {}, {}, auto_vary=False, is_ambient=True)
+        self.assertIsNone(missing)
+        self.assertTrue(cue["bed"])
+        self.assertEqual(cue["role"],"ambience")
+
+
 class ReviewTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

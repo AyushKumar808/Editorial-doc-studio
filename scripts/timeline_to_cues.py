@@ -185,6 +185,7 @@ def build_cue(hit: dict, cat_map: dict, repeat_counts: dict, auto_vary: bool, is
             cue[k] = hit[k]
 
     if is_ambient:
+        cue.setdefault("bed", True)
         cue.setdefault("role", "ambience")
         cue.setdefault("anchor", "start")
         cue.setdefault("fade_in", 0.6)
