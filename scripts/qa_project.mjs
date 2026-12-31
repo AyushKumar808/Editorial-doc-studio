@@ -334,7 +334,22 @@ try {
           const pc = window.__QA_PROBE_CVS__;
           const pg = pc.getContext("2d", { willReadFrequently: true });
           pg.clearRect(0, 0, 64, 36);
-          pg.drawImage(cvs, 0, 0, 64, 36);
+          // Repeated 2:1 reductions preserve area averages for the export comparison.
+          // A single large browser resize can alias photographic detail.
+          let source = cvs;
+          const stages = window.__QA_PROBE_STAGES__ ||= [];
+          let stage = 0;
+          while (source.width > 128 && source.height > 72) {
+            const w = Math.ceil(source.width / 2), h = Math.ceil(source.height / 2);
+            const next = stages[stage] ||= document.createElement("canvas");
+            if (next.width !== w || next.height !== h) { next.width = w; next.height = h; }
+            const ctx = next.getContext("2d");
+            ctx.clearRect(0, 0, w, h);
+            ctx.drawImage(source, 0, 0, w, h);
+            source = next;
+            stage++;
+          }
+          pg.drawImage(source, 0, 0, 64, 36);
           const data = pg.getImageData(0, 0, 64, 36).data;
           let sum = 0, sumSq = 0;
           const n = 64 * 36 * 3;

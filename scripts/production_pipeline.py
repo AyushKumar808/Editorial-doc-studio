@@ -106,6 +106,8 @@ def filemap(folder, files):
 def revision(p):
     # Generated plans are outputs. Source edits start a different run, even for voice and score changes.
     files=[p/"index.html",p/"captions.js",p/"storyboard_spine.json",p/"bgm_map.json",p/"input/script.txt"]
+    if (p/"mix_settings.json").is_file():
+        files.append(p/"mix_settings.json")
     for pat in ("chapters/**/*.js","assets/**/*","input/*","work/*/timeline_*.json",
                 "work/*/manifest_*.json","work/*/facts_*.json","work/*/script_*.txt"):
         files.extend(f for f in p.glob(pat) if f.is_file())
@@ -281,17 +283,30 @@ def picture(p, draft, folder):
     target=draft/"picture.mp4"
     run(["node",HERE/"render_parallel.mjs",p/"index.html","--out",target,
          "--chunks-dir",p/"_chunks","--fps",24,"--chunk",18,"--workers",min(os.cpu_count() or 1,4),
-         "--format","png","--crf",17,"--preset","fast"],folder/"picture.log")
+         "--format","png","--crf",17,"--preset","fast","--canvas"],folder/"picture.log")
     return [target]
 
+def mix_settings(project):
+    """Read bounded, revision-tracked mix choices made for this production."""
+    path=project/"mix_settings.json"
+    settings=read(path) if path.exists() else {}
+    require(isinstance(settings,dict) and not (set(settings)-{"sfx_trim_db","voice_depth"}),
+            "Invalid mix settings")
+    trim=settings.get("sfx_trim_db",0)
+    depth=settings.get("voice_depth","normal")
+    require(type(trim) in (int,float) and -6 <= trim <= 12, "SFX trim must be between -6 and 12 dB")
+    require(depth in ("light","normal","deep"), "Invalid voice depth")
+    return trim,depth
+
+
 def sound(p, draft, voice, folder):
-    # Preserve music and voice levels across revisions. Only one bounded trim correction is automatic.
-    trim=0
+    # Preserve the authored mix across revisions and allow one bounded correction.
+    trim,depth=mix_settings(p)
     for n in (1,2):
         args=[PY,HERE/"timeline_to_cues.py","--project",p,"--voice",voice,
               "--video",draft/"picture.mp4","--out-audio",draft/"draft.mp4",
               "--masking","--stems","--strict-verify","--dialogue","controlled",
-              "--review-round",n,"--sfx-trim-db",trim,"--run"]
+              "--review-round",n,"--sfx-trim-db",trim,"--voice-depth",depth,"--run"]
         report=p/f"audio_round_{n}.json"
         if report.exists():
             report.replace(folder/f"previous_{uuid.uuid4().hex}.json")
@@ -304,9 +319,9 @@ def sound(p, draft, voice, folder):
                 raise
             axes=read(report)["axes"]
             if axes.get("speech",10)<8 and axes.get("audibility",0)>=8:
-                trim=-1.5
-            elif axes.get("speech",0)==10 and axes.get("audibility",10)<8:
-                trim=1.5
+                trim=max(-6,trim-1.5)
+            elif axes.get("speech",0)==10 and min(axes.get("audibility",10),axes.get("balance",10))<8:
+                trim=min(12,trim+3)
             else:
                 raise
     stems=list(draft.glob("draft_stem_*.wav"))

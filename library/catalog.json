@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-23",
+  "updated": "2026-12-31",
   "note": "Reusable local PC asset database for editorial-doc-studio. Store ONLY topic-independent reusable assets (BGM, SFX, animation helpers, maps). Do NOT store topic-specific photos or screenshots here — keep those inside projects/<slug>/assets/.",
   "bgm": [
     {
@@ -466,6 +466,101 @@
       "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "source_url": "https://freesound.org/people/Dr.%20Macak/sounds/252690",
       "attribution": "NightCity-1.wav by Dr. Macak (CC0 1.0) via openverse:freesound"
+    },
+    {
+      "id": "wood_knocks",
+      "file": "library/sfx/wood_knocks.mp3",
+      "title": "Wood knocks",
+      "artist": "RutgerMuller",
+      "duration_sec": 2.44,
+      "kb": 60.6,
+      "tags": [
+        "wood_knocks"
+      ],
+      "gain_hint": 0.44,
+      "max_dur_hint": 1.0,
+      "what_it_is": "Wood knocks",
+      "when_to_use": "Historical comparison and date transitions",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/RutgerMuller/sounds/103998/",
+      "attribution": "RutgerMuller / Freesound"
+    },
+    {
+      "id": "chain_lock",
+      "file": "library/sfx/chain_lock.mp3",
+      "title": "Chain and lock on fence",
+      "artist": "metrostock99",
+      "duration_sec": 4.2,
+      "kb": 105.3,
+      "tags": [
+        "chain_lock"
+      ],
+      "gain_hint": 0.44,
+      "max_dur_hint": 1.0,
+      "what_it_is": "Chain and lock on fence",
+      "when_to_use": "Physical restrictions and closed gates",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/metrostock99/sounds/345070/",
+      "attribution": "metrostock99 / Freesound"
+    },
+    {
+      "id": "pencil_scribble",
+      "file": "library/sfx/pencil_scribble.mp3",
+      "title": "Pencil scribbling",
+      "artist": "indigosierra",
+      "duration_sec": 1.2,
+      "kb": 31.6,
+      "tags": [
+        "pencil_scribble"
+      ],
+      "gain_hint": 0.44,
+      "max_dur_hint": 1.0,
+      "what_it_is": "Pencil scribbling",
+      "when_to_use": "Documentary detail",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/indigosierra/sounds/82610/",
+      "attribution": "indigosierra / Freesound"
+    },
+    {
+      "id": "gate_latch",
+      "file": "library/sfx/gate_latch.mp3",
+      "title": "A metal gate latch",
+      "artist": "mhtaylor67",
+      "duration_sec": 1.07,
+      "kb": 28.7,
+      "tags": [
+        "gate_latch"
+      ],
+      "gain_hint": 0.44,
+      "max_dur_hint": 1.0,
+      "what_it_is": "A metal gate latch",
+      "when_to_use": "Documentary detail",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/mhtaylor67/sounds/126041/",
+      "attribution": "mhtaylor67 / Freesound"
+    },
+    {
+      "id": "mechanism",
+      "file": "library/sfx/mechanism.mp3",
+      "title": "MECH009",
+      "artist": "mitchelk",
+      "duration_sec": 1.0,
+      "kb": 19.9,
+      "tags": [
+        "mechanical"
+      ],
+      "gain_hint": 0.44,
+      "max_dur_hint": 1.0,
+      "what_it_is": "Mechanical movement",
+      "when_to_use": "Mechanical and administrative transitions",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_url": "https://freesound.org/people/mitchelk/sounds/136768/",
+      "attribution": "mitchelk / Freesound"
     }
   ],
   "animations": [

@@ -1,6 +1,6 @@
 # Local Reusable Asset Library (`library/`)
 
-Updated: `2026-12-23` · Prefer `library_db.py search <kw>` / `has <id>` over reading this whole file. Rules: [SKILL.md](../SKILL.md) · Animation API: [engine-api.md](../references/engine-api.md).
+Updated: `2026-12-31` · Prefer `library_db.py search <kw>` / `has <id>` over reading this whole file. Rules: [SKILL.md](../SKILL.md) · Animation API: [engine-api.md](../references/engine-api.md).
 
 ## 1. BGM (`library/bgm/` — `db:<id>`)
 | ID | Title / Artist | Dur | Mood | Gain | Use | License |
@@ -32,6 +32,11 @@ Updated: `2026-12-23` · Prefer `library_db.py search <kw>` / `has <id>` over re
 | `train_1` | 5.1s | train, rail, infrastructure, transport | `0.34` / `2.2s` | High-speed rail, railway migration, infrastructure & supply-chain movement. |
 | `typewriter_1` | 26.31s | typewriter, typing, archival, text, date | `0.24` / `1.6s` | Historical dates typing in, archival dossiers, newspaper/report excerpts. |
 | `amb_city_distant` | 167.59s | ambience, ambient, city, distant, field-recording, music, night, people, street, traffic | `0.22` / `30.0s` | Auto-fetched ambient for 'distant city ambience night' |
+| `wood_knocks` | 2.44s | wood_knocks | `0.44` / `1.0s` | Historical comparison and date transitions |
+| `chain_lock` | 4.2s | chain_lock | `0.44` / `1.0s` | Physical restrictions and closed gates |
+| `pencil_scribble` | 1.2s | pencil_scribble | `0.44` / `1.0s` | Documentary detail |
+| `gate_latch` | 1.07s | gate_latch | `0.44` / `1.0s` | Documentary detail |
+| `mechanism` | 1.0s | mechanical | `0.44` / `1.0s` | Mechanical and administrative transitions |
 
 ## 3. Maps (`assets/`)
 | ID | File | License | Use |

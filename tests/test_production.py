@@ -33,6 +33,17 @@ class ProductionTests(unittest.TestCase):
         mock.start()
         self.addCleanup(mock.stop)
 
+    def test_mix_settings_are_bounded_and_revision_tracked(self):
+        p=self.p
+        self.assertEqual(pipeline.mix_settings(p),(0,"normal"))
+        settings=p/"mix_settings.json"
+        settings.write_text('{"sfx_trim_db":10,"voice_depth":"light"}')
+        self.assertEqual(pipeline.mix_settings(p),(10,"light"))
+        for invalid in ('{"sfx_trim_db":13}', '{"sfx_trim_db":true}', '{"voice_depth":"off"}', '{"skip":true}'):
+            settings.write_text(invalid)
+            with self.assertRaises(pipeline.Blocked):
+                pipeline.mix_settings(p)
+
     def test_receipts_require_authenticity_and_current_bytes(self):
         p=self.p
         out=p/"frame.txt"

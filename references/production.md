@@ -85,3 +85,11 @@ python scripts/release_review.py sign --key "<private-dir>/reviewer.key" --packe
 ```
 
 Return `review.signed.json` next to the unchanged `review.json` in the draft directory. The producing account runs `run` then `status`. Only a verified `final/<revision-prefix>/final.mp4` with matching receipts qualifies. A signature establishes who attested to which files. It cannot prove attentive viewing, factual interpretation or audience retention. An operator who controls the code, keys and filesystem can circumvent local checks. Use independent permissions for a stronger boundary.
+
+## Project mix settings
+
+An optional `mix_settings.json` records production-specific sound choices.
+For example, `{"sfx_trim_db": 10, "voice_depth": "light"}`.
+The trim is bounded to -6 through 12 dB and voice depth accepts light, normal or deep.
+Choose levels from the actual mix and critique. All sound and export checks still apply.
+Changing this file starts a new production revision.
