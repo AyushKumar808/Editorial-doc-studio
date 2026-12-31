@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from PIL import Image, ImageChops, ImageStat
 
 from .common import SCRIPTS, command, read, write, require
-from .editorial import receipt, manifests, norm
+from .editorial import receipt, manifests, norm, INSTITUTIONAL_PD_HOSTS, is_institutional_pd
 from fetch_licensed_assets import _http_get, fetch_candidates_for_item
 
 
@@ -18,7 +18,13 @@ def _strip_utm(url):
     return urlunsplit((u.scheme, u.netloc, u.path, urlencode(kept), u.fragment))
 
 
-def recheck_photo(a, local_path=None):
+def recheck_photo(a, local_path=None, rec=None):
+    if rec and rec.get("method") in ("loc", "archive_pd"):
+        src_host = (urlsplit(a["source_page"]).hostname or "").lower()
+        require(src_host in INSTITUTIONAL_PD_HOSTS and is_institutional_pd(a), f"{a['id']}: invalid institutional PD photo")
+        raw = _http_get(a["download_url"])
+        require(hashlib.sha256(raw).hexdigest() == a["sha256"], f"{a['id']}: institutional PD bytes differ")
+        return
     choices = fetch_candidates_for_item(dict(mode="commons_title", query=a["title"], min_width=1))
     matches = [
         r
@@ -67,7 +73,7 @@ def live(p, out, report, metrics):
     for key in used:
         a = records[key]
         if a["kind"] == "photo":
-            recheck_photo(a, local_path=p / "assets" / a["file"])
+            recheck_photo(a, local_path=p / "assets" / a["file"], rec=receipt(p, key))
             photos += 1
         elif a["kind"] == "screenshot":
             require(key in sources, f"{key}: on-screen proof needs a fact linked by source_id")
@@ -85,6 +91,30 @@ def live(p, out, report, metrics):
             ),
             f"{key}: source must be a public HTTPS page",
         )
+        if rec.get("method") == "pdf_proof":
+            from capture_pdf_proof import download_pdf, render_pdf_page
+            pdf_bytes = download_pdf(rec["source_page"])
+            fresh_rec = render_pdf_page(
+                pdf_bytes=pdf_bytes,
+                pdf_path=None,
+                source_url=rec["source_page"],
+                asset_id=key,
+                out_dir=out / "recapture",
+                page_num_1idx=int(rec.get("page") or 1),
+                title=rec.get("title", ""),
+                artist=rec.get("artist", "Official Public Record"),
+                license_name=rec.get("license", "Public domain"),
+                license_url=rec.get("license_url", ""),
+            )
+            if key in used:
+                compare_capture(p / "assets" / f"{key}.png", out / "recapture" / f"{key}.png")
+            for r in evidence:
+                if r["source_id"] == key:
+                    require(
+                        norm(r["quote"]) in norm(fresh_rec["text"]),
+                        f"{r['id']}: quote missing from live PDF page",
+                    )
+            continue
         vp = rec.get("viewport", {})
         group = (vp.get("width", 1280), vp.get("height", 800), vp.get("scale", 1.5))
         opts = rec.get("options", {})
@@ -111,6 +141,8 @@ def live(p, out, report, metrics):
             log=out / f"capture-{i}.log",
         )
     for key in sorted(sources):
+        if receipt(p, key).get("method") == "pdf_proof":
+            continue
         fresh = read(out / "recapture" / f"{key}.receipt.json")
         require(fresh["final_url"] == receipt(p, key)["final_url"], f"{key}: destination changed")
         if key in used:

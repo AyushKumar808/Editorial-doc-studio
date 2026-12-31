@@ -1,6 +1,8 @@
-# Exclude projects folder & local audition outputs completely
+# Exclude projects folder & local audition/cache outputs completely
 projects/
 /qa/
+library/*_cache.db
+library/*_cache.db-*
 
 # Root Node & local Python virtualenvs (leading slash keeps vendor/real-sfx/vendor/node_modules/uisfx tracked!)
 /node_modules/

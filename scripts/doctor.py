@@ -142,6 +142,27 @@ def main():
         else:
             fail(f"Missing Python package '{pip_name}' -> pip install -r \"{os.path.join(SKILL_ROOT, 'requirements.txt')}\"")
 
+    # Optional Phase 3 packages (never hard-fail)
+    for mod, label in (
+        ("fitz", "PyMuPDF (PDF proof renderer ready)"),
+        ("trafilatura", "trafilatura (clean news text extractor ready)"),
+        ("sentence_transformers", "sentence-transformers (local semantic reranker ready)"),
+    ):
+        if importlib.util.find_spec(mod) is not None:
+            ok(f"Optional Phase 3: {label}")
+        else:
+            ok(f"Optional Phase 3: {mod} not installed (graceful fallback active)")
+
+    env_path = os.path.join(SKILL_ROOT, ".env")
+    has_ts = bool(os.environ.get("TYPESAFE_API_KEY", "").strip())
+    if not has_ts and os.path.isfile(env_path):
+        for raw in open(env_path, "r", encoding="utf-8-sig").read().splitlines():
+            ln = raw.strip()
+            if ln.startswith("TYPESAFE_API_KEY=") and ln.split("=", 1)[1].strip():
+                has_ts = True
+                break
+    ok(f"Jev 1.14 (.env): {'TYPESAFE_API_KEY set' if has_ts else 'key blank (free local fallback active — paste in .env to enable)'}")
+
     # 2. System binaries
     for bin_name, flag in (("node", "--version"), ("ffmpeg", "-version"), ("ffprobe", "-version")):
         path = shutil.which(bin_name)

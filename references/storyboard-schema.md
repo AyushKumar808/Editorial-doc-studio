@@ -17,11 +17,11 @@ These are draft shapes for individual scripts. Apply [the V2 requirements](produ
 {
   "viewport": { "width": 1280, "height": 800, "scale": 1.5 },
   "pages": [
-    { "id": "ss_famine", "url": "https://en.wikipedia.org/wiki/Great_Chinese_Famine", "scroll_y": 0, "clean_wikipedia": true, "target_queries": ["million"], "selectors": [] }
+    { "id": "ss_famine", "url": "https://en.wikipedia.org/wiki/Great_Chinese_Famine", "scroll_y": 0, "clean_wikipedia": true, "preset": "wikipedia", "target_queries": ["million"], "selectors": [] }
   ]
 }
 ```
-Auto-writes pixel-exact `<id>.targets.json` + merged `targets.json` (`Range.getClientRects()` text lines + SVG bars scaled by DPR). Keep `measure_highlights.py` only as fallback for `<canvas>` charts/iframes.
+Auto-detects clean clutter-stripping `preset` for `wikipedia`, `pib`, `prs`, `rbi`, `owid`, `worldbank`, and `wayback`. Auto-writes pixel-exact `<id>.targets.json` + merged `targets.json` (`Range.getClientRects()` text lines + SVG bars scaled by DPR). For public HTTPS PDFs (Supreme Court, PIB, RBI, declassified memos), use `scripts/capture_pdf_proof.py` (`method: "pdf_proof"`). Keep `measure_highlights.py` only as fallback for `<canvas>` charts/iframes.
 
 ## 3. `bgm_map.json` → `build_timeline.py`
 ```json

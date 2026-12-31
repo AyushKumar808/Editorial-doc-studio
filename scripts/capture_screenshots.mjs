@@ -242,10 +242,28 @@ try {
       await page.addStyleTag({
         content: "#onetrust-consent-sdk, .fc-consent-root, .cookie-banner, #cookie-notice, [aria-label*='cookie' i][role='dialog'] { display: none !important; }",
       });
-      if (pg.clean_wikipedia !== false && pg.url.includes("wikipedia.org")) {
-        await page.addStyleTag({
-          content: ".vector-header-container, #vector-page-tools-pinned-container, .vector-column-start, .vector-column-end, .mw-footer, .mw-indicators, #siteNotice, .ambox { display: none !important; }",
-        });
+      const portalPresets = {
+        wikipedia: ".vector-header-container, #vector-page-tools-pinned-container, .vector-column-start, .vector-column-end, .mw-footer, .mw-indicators, #siteNotice, .ambox { display: none !important; }",
+        pib: ".header-wrapper, .top-bar, .footer-wrapper, .social-icons, .breadcrumb, #accessibility, .accessibility-bar { display: none !important; }",
+        prs: ".navbar, .site-footer, .social-share, .breadcrumb, .cookie-bar, #back-to-top { display: none !important; }",
+        rbi: ".header, #header, .footer, #footer, .left_menu, .breadcrumb, .accessibility { display: none !important; }",
+        owid: ".site-header, .site-footer, .newsletter-subscription, .feedback-prompt, .cookie-notice { display: none !important; }",
+        worldbank: ".header, .wb-header, .footer, .wb-footer, .lp__cookie_banner, .share-buttons { display: none !important; }",
+        wayback: "#wm-ipp-base, #wm-ipp, #donato, #wm-ipp-print { display: none !important; }",
+      };
+      const lowerUrl = pg.url.toLowerCase();
+      let preset = pg.preset || "";
+      if (!preset) {
+        if (lowerUrl.includes("web.archive.org")) preset = "wayback";
+        else if (lowerUrl.includes("wikipedia.org") && pg.clean_wikipedia !== false) preset = "wikipedia";
+        else if (lowerUrl.includes("pib.gov.in")) preset = "pib";
+        else if (lowerUrl.includes("prsindia.org")) preset = "prs";
+        else if (lowerUrl.includes("rbi.org.in")) preset = "rbi";
+        else if (lowerUrl.includes("ourworldindata.org")) preset = "owid";
+        else if (lowerUrl.includes("worldbank.org")) preset = "worldbank";
+      }
+      if (preset && portalPresets[preset]) {
+        await page.addStyleTag({ content: portalPresets[preset] });
       }
       if (pg.scroll_y) {
         await page.evaluate((y) => window.scrollTo(0, y), pg.scroll_y);

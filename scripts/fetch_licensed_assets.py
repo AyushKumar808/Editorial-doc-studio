@@ -141,11 +141,18 @@ def fetch_candidates_for_item(item: dict) -> list[dict]:
         ok, lic_reason = is_safe_license(lic_short, lic_terms)
         if not ok:
             continue
-        artist = strip_html(meta.get("Artist", {}).get("value", "")) or "Wikimedia Commons contributor"
+        raw_artist = strip_html(meta.get("Artist", {}).get("value", ""))
+        is_pd = bool(re.match(r"^(?:public[\s-]*domain(?:\s*mark)?|pd(?:-[a-z0-9-]+)?|cc0(?:\s*1\.0)?|cc-zero)$", lic_reason.strip(), re.I))
+        if (not raw_artist or re.search(r"^(?:unknown(?:\s+author)?|anonymous|none|n/a|unspecified)$", raw_artist, re.I)) and is_pd:
+            artist = "Archival Public Domain (photographer uncredited)"
+            source_institution = "Wikimedia Commons"
+        else:
+            artist = raw_artist or "Wikimedia Commons contributor"
+            source_institution = ""
         lic_url = strip_html(meta.get("LicenseUrl", {}).get("value", ""))
         # Prefer static upload.wikimedia.org original when <= 2560px to avoid dynamic thumb.wikimedia.org byte drift.
         dl_url = ii.get("url") if (w <= 2560 and ii.get("url")) else (ii.get("thumburl") or ii.get("url"))
-        out.append({
+        cand = {
             "title": title,
             "url": dl_url,
             "source_page": "https://commons.wikimedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_")),
@@ -153,7 +160,10 @@ def fetch_candidates_for_item(item: dict) -> list[dict]:
             "license": lic_reason,
             "license_url": lic_url,
             "artist": artist,
-        })
+        }
+        if source_institution:
+            cand["source_institution"] = source_institution
+        out.append(cand)
     return out
 
 

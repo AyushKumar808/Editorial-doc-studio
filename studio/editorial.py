@@ -17,6 +17,46 @@ def norm(s):
     return " ".join(s.split()).casefold()
 
 
+INSTITUTIONAL_PD_HOSTS = (
+    "commons.wikimedia.org",
+    "www.loc.gov",
+    "loc.gov",
+    "catalog.archives.gov",
+    "archives.gov",
+    "www.si.edu",
+    "si.edu",
+    "archive.org",
+)
+_PD_LIC_RE = re.compile(
+    r"^(?:public[\s-]*domain(?:\s*mark)?|pd(?:-old(?:-\d+)?|-US(?:-expired|-Gov)?|-China|-India)?|cc0(?:\s*1\.0)?|cc-zero)$",
+    re.I,
+)
+
+
+def is_institutional_pd(a):
+    """Allow uncredited photographer ONLY for verified Public Domain/CC0 photos from trusted archives."""
+    if not isinstance(a, dict) or a.get("kind") != "photo":
+        return False
+    lic = (a.get("license") or "").strip()
+    if not _PD_LIC_RE.fullmatch(lic):
+        return False
+    host = (urlsplit(a.get("source_page") or "").hostname or "").lower()
+    return host in INSTITUTIONAL_PD_HOSTS
+
+
+def _valid_artist(a):
+    art = (a.get("artist") or "").strip()
+    if re.search(r"\b(?:uncredited|unknown|anonymous)\b", art, re.I):
+        return is_institutional_pd(a) and bool(
+            re.fullmatch(
+                r"Archival Public Domain \(photographer uncredited\)|unknown(?:\s+author)?|anonymous",
+                art,
+                re.I,
+            )
+        )
+    return plain(art)
+
+
 def https(s):
     u = urlsplit(s or "")
     return u.scheme == "https" and bool(u.hostname and "." in u.hostname) and not u.username
@@ -166,7 +206,7 @@ def research_gate(p, metrics):
                 continue
             rec = receipt(p, row["source_id"])
             require(
-                rec["method"] == "browser"
+                rec["method"] in ("browser", "pdf_proof")
                 and len(norm(row["evidence_quote"])) >= 8
                 and norm(row["evidence_quote"]) in norm(rec["text"]),
                 f"{fid}: quote not in captured source",
@@ -214,7 +254,7 @@ def verify_asset(p, a):
     aid = safe_id(a["id"])
     kind = a.get("kind")
     require(kind in ("photo", "screenshot", "ai", "original"), f"{aid}: missing or invalid media kind")
-    require(plain(a.get("title")) and plain(a.get("artist")), f"{aid}: missing title/artist")
+    require(plain(a.get("title")) and _valid_artist(a), f"{aid}: missing title/artist")
     require(re.fullmatch(r"[\w.-]+\.(?:png|jpe?g|webp)", a["file"], re.I), f"{aid}: unsafe asset path")
     file = p / "assets" / a["file"]
     require(a.get("sha256") == digest(file), f"{aid}: media hash mismatch")
@@ -263,18 +303,28 @@ def verify_asset(p, a):
             f"{aid}: wrong license URL",
         )
     if kind == "photo":
-        require(
+        src_host = (urlsplit(rec["source_page"]).hostname or "").lower()
+        dl_host = (urlsplit(rec["download_url"]).hostname or "").lower()
+        valid_commons = (
             rec["method"] == "commons"
-            and urlsplit(rec["source_page"]).hostname == "commons.wikimedia.org"
-            and urlsplit(rec["download_url"]).hostname in ("upload.wikimedia.org", "thumb.wikimedia.org")
+            and src_host == "commons.wikimedia.org"
+            and dl_host in ("upload.wikimedia.org", "thumb.wikimedia.org")
+        )
+        valid_inst = (
+            rec["method"] in ("loc", "archive_pd")
+            and src_host in INSTITUTIONAL_PD_HOSTS
+            and is_institutional_pd(a)
+        )
+        require(
+            (valid_commons or valid_inst)
             and https(rec["download_url"])
             and a["download_url"] == rec["download_url"],
-            f"{aid}: photo lacks Commons download evidence",
+            f"{aid}: photo lacks verified archival download evidence",
         )
     else:
         require(
-            rec["method"] == "browser" and https(rec["final_url"]) and rec["text"].strip(),
-            f"{aid}: missing screenshot receipt",
+            rec["method"] in ("browser", "pdf_proof") and https(rec["final_url"]) and rec["text"].strip(),
+            f"{aid}: missing screenshot/pdf proof receipt",
         )
 
 
