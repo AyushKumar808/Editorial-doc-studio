@@ -123,22 +123,26 @@ def transcribe(args):
     p = args.project
     words = p / "words.json"
     if not words.exists():
-        print(
-            command(
-                PY,
-                SCRIPTS / "transcribe_words.py",
-                "--audio",
-                voice(p),
-                "--out",
-                words,
-                "--lang",
-                args.lang,
-                "--model",
-                args.model,
-                "--workers",
-                args.workers,
-            )[-700:]
-        )
+        t_args = [
+            PY,
+            SCRIPTS / "transcribe_words.py",
+            "--audio",
+            voice(p),
+            "--out",
+            words,
+            "--lang",
+            args.lang,
+            "--model",
+            args.model,
+            "--workers",
+            args.workers,
+            "--emit-beats",
+            p / "beats.json",
+        ]
+        script_file = p / "input/script.txt"
+        if script_file.is_file():
+            t_args.extend(["--script", script_file])
+        print(command(*t_args)[-700:])
     require(
         read(words).get("audio_sha256") == digest(voice(p)),
         "Archive stale transcript before re-seeding",
@@ -173,8 +177,8 @@ def transcribe(args):
 
 
 class Build:
-    def __init__(self, p, workers, mode):
-        self.p, self.workers, self.mode = p, workers, mode
+    def __init__(self, p, workers, mode, renderer="auto"):
+        self.p, self.workers, self.mode, self.renderer = p, workers, mode, renderer
         self.out = p / ".studio" / uuid.uuid4().hex
         self.out.mkdir(parents=True)
         self.qa = self.out / "qa"
@@ -298,27 +302,62 @@ class Build:
         )
         visual(self.p, self.qa, m)
 
+    def _resolve_renderer(self):
+        if self.renderer != "auto":
+            return self.renderer
+        if (ROOT / "node_modules" / "@napi-rs" / "canvas").is_dir():
+            return "native"
+        return "chrome"
+
     def render(self, m):
         self.silent = self.out / "silent.mp4"
-        self.invoke(
-            "render_parallel.mjs",
-            self.p / "index.html",
-            "--out",
-            self.silent,
-            "--chunks-dir",
-            self.out / "chunks",
-            "--fps",
-            RULES["fps"],
-            "--workers",
-            self.workers,
-            "--format",
-            "png",
-            "--crf",
-            19,
-            "--preset",
-            "fast",
-        )
+        dur = max(1.0, float(self.tl["duration"]))
+        engine = self._resolve_renderer()
+        chunk_sec = max(8, min(20, math.ceil(dur / self.workers))) if self.workers > 1 else 60
+        if engine == "native":
+            self.invoke(
+                "render_native.mjs",
+                self.p / "index.html",
+                "--out",
+                self.silent,
+                "--chunks-dir",
+                self.out / "chunks",
+                "--fps",
+                RULES["fps"],
+                "--chunk",
+                chunk_sec,
+                "--workers",
+                self.workers,
+                "--crf",
+                19,
+                "--preset",
+                "fast",
+            )
+        else:
+            self.invoke(
+                "render_parallel.mjs",
+                self.p / "index.html",
+                "--out",
+                self.silent,
+                "--chunks-dir",
+                self.out / "chunks",
+                "--fps",
+                RULES["fps"],
+                "--chunk",
+                chunk_sec,
+                "--workers",
+                self.workers,
+                "--format",
+                "png",
+                "--crf",
+                19,
+                "--preset",
+                "fast",
+            )
         m["silent_sha256"] = digest(self.silent)
+        m["renderer"] = engine
+        m["chunk_sec"] = chunk_sec
+        m["workers"] = self.workers
 
     def sound(self, m):
         p = self.p
@@ -448,17 +487,56 @@ class Build:
         m["video_sha256"] = self.report["artifacts"]["candidate.mp4"]
 
 
+def preview_sound(args):
+    """Draft-only fast audio remix against an existing silent.mp4 (never updates latest.json/audit)."""
+    p = args.project
+    silent = args.silent.resolve() if args.silent else None
+    if silent is None:
+        candidates = sorted(
+            (p / ".studio").glob("*/silent.mp4"),
+            key=lambda x: x.stat().st_mtime,
+            reverse=True,
+        )
+        require(candidates, "No silent.mp4 found under .studio/. Run pipeline.py run first or pass --silent FILE.")
+        silent = candidates[0]
+    require(silent.is_file(), f"Missing silent video: {silent}")
+    print(command(PY, SCRIPTS / "build_timeline.py", "--project", p))
+    out_mp4 = p / "qa" / "sound_preview.preview.mp4"
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    log = command(
+        PY,
+        SCRIPTS / "timeline_to_cues.py",
+        "--project",
+        p,
+        "--voice",
+        voice(p),
+        "--video",
+        silent,
+        "--out-audio",
+        out_mp4,
+        "--run",
+        "--strict-verify",
+        "--strict-critique",
+        "--ceiling-db",
+        "-1.5",
+    )
+    print(log.strip())
+    print(f"DRAFT ONLY: {out_mp4} (not eligible for APPROVED release; run `pipeline.py run` for sealed build.)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "seed", "collect", "check", "run"])
+    parser.add_argument("action", choices=["prepare", "seed", "collect", "check", "run", "preview-sound"])
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--audio", type=Path)
     parser.add_argument("--title")
     parser.add_argument("--script", type=Path)
+    parser.add_argument("--silent", type=Path)
     parser.add_argument("--lang", default="hi")
     parser.add_argument("--model", default="base")
     parser.add_argument("--mode", choices=["body", "hook"], default="body")
+    parser.add_argument("--renderer", choices=["auto", "native", "chrome"], default="auto")
     args = parser.parse_args()
     args.project = args.project.resolve()
     os.environ["EXPLAINER_PYTHON"] = PY
@@ -467,6 +545,9 @@ def main():
         prepare(args)
         return 0
     require(args.project.is_dir(), "Project missing. Run prepare first.")
+    if args.action == "preview-sound":
+        preview_sound(args)
+        return 0
     if args.action == "collect":
         from studio.sources import collect
 
@@ -476,7 +557,7 @@ def main():
         transcribe(args)
         return 0
     require(not (args.project / ".studio").is_symlink(), "Unsafe .studio directory")
-    return Build(args.project, args.workers, args.action).run()
+    return Build(args.project, args.workers, args.action, renderer=args.renderer).run()
 
 
 if __name__ == "__main__":

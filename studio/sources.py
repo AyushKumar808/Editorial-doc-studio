@@ -1,9 +1,10 @@
 """Re-observe source records in a fresh directory before running authored scenes."""
 
 import hashlib
+import io
 import ipaddress
 import socket
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from PIL import Image, ImageChops, ImageStat
 
 from .common import SCRIPTS, command, read, write, require
@@ -11,19 +12,40 @@ from .editorial import receipt, manifests, norm
 from fetch_licensed_assets import _http_get, fetch_candidates_for_item
 
 
-def recheck_photo(a):
+def _strip_utm(url):
+    u = urlsplit(url)
+    kept = [(k, v) for k, v in parse_qsl(u.query, keep_blank_values=True) if not k.lower().startswith("utm_")]
+    return urlunsplit((u.scheme, u.netloc, u.path, urlencode(kept), u.fragment))
+
+
+def recheck_photo(a, local_path=None):
     choices = fetch_candidates_for_item(dict(mode="commons_title", query=a["title"], min_width=1))
     matches = [
         r
         for r in choices
         if all(r[k] == a[k] for k in ("title", "artist", "license", "license_url", "source_page"))
-        and r["url"] == a["download_url"]
+        and _strip_utm(r["url"]) == _strip_utm(a["download_url"])
     ]
     require(matches, f"{a['id']}: Commons metadata changed or unavailable")
-    require(
-        hashlib.sha256(_http_get(matches[0]["url"])).hexdigest() == a["sha256"],
-        f"{a['id']}: downloaded bytes differ from Commons",
-    )
+    raw = _http_get(matches[0]["url"])
+    if hashlib.sha256(raw).hexdigest() == a["sha256"]:
+        return
+    # Dynamic thumb.wikimedia.org POPs can re-encode identical JPEG frames with slightly different headers.
+    # For static upload.wikimedia.org URLs (or missing local file), keep strict raw SHA-256 enforcement.
+    if (
+        urlsplit(a["download_url"]).hostname == "thumb.wikimedia.org"
+        and local_path is not None
+        and local_path.is_file()
+    ):
+        with Image.open(local_path) as loc, Image.open(io.BytesIO(raw)) as rem:
+            require(loc.size == rem.size, f"{a['id']}: Commons thumbnail dimensions changed")
+            delta = ImageChops.difference(loc.convert("RGB"), rem.convert("RGB"))
+            require(
+                max(ImageStat.Stat(delta).mean) < 1.5,
+                f"{a['id']}: downloaded image pixels differ from Commons",
+            )
+        return
+    raise ValueError(f"{a['id']}: downloaded bytes differ from Commons")
 
 
 def compare_capture(first, second):
@@ -45,7 +67,7 @@ def live(p, out, report, metrics):
     for key in used:
         a = records[key]
         if a["kind"] == "photo":
-            recheck_photo(a)
+            recheck_photo(a, local_path=p / "assets" / a["file"])
             photos += 1
         elif a["kind"] == "screenshot":
             require(key in sources, f"{key}: on-screen proof needs a fact linked by source_id")

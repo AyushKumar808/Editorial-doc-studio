@@ -169,8 +169,19 @@ def main():
         except Exception as e:
             warn(f"Could not inspect FFmpeg filters/encoders: {e}")
 
-    # 3. Node playwright-core + Chromium
+    # 3. Node playwright-core + optional native Skia renderer + Chromium
     if shutil.which("node"):
+        res_skia = subprocess.run(
+            ["node", "--input-type=module", "-e", "import('@napi-rs/canvas').then(() => console.log('ok'))"],
+            cwd=SKILL_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if res_skia.returncode == 0:
+            ok("Node package: @napi-rs/canvas (fast native Skia renderer ready)")
+        else:
+            warn("Optional Node package '@napi-rs/canvas' missing (falls back to slower Chrome PNG renderer)")
         res = subprocess.run(
             ["node", "--input-type=module", "-e", "import('playwright-core').then(m => console.log(m.chromium.executablePath() || 'ok'))"],
             cwd=SKILL_ROOT,

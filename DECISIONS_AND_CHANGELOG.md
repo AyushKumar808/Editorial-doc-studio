@@ -506,3 +506,55 @@
 - **Kya kiya** — Added pipeline.py, production_rules.json, studio/, data-bound source receipts, fresh remote rechecks, Canvas image suppression samples, audio critique and stream assertions, per-run audit records, a separate publish.py and regression tests. Legacy standalone renders use the .preview.mp4 suffix. All production paths use fresh run directories.
 - **Kyun kiya** — Static manifests, declarations and screenshots alone are insufficient. Multiple independent observations narrow the gap. A trusted reviewer must still check context, rights, the full video and exceptions. External key custody and protected publishing permissions matter.
 - **Verified & DO NOT** — Regression tests cover missing inputs, unverified facts, tampered media, hidden images, blocked render shortcuts and withheld or altered signatures. Tested real Commons re-fetch, an Archives page, live six-second 1080p output with a synthetic test tone and a separate short Whisper run. The legacy India–China project was blocked before render. Do not distribute private signing material or generated config/index files. Never present a review candidate as a signed release.
+
+
+---
+
+## 31. Phase 1 Upgrades — Parallel Chunking, `preview-sound`, Static Commons URLs, Pluggable ASR (`faster-whisper` + `tinyasr`), Consecutive-Repeat Gate & Anchor Docs
+
+- **Problem kya aa rhi thi:**
+  1. `pipeline.py` did not pass `--chunk`, so `render_parallel.mjs` defaulted to `chunkSec = 60` (`totalChunks = 1` on 60s videos — `--workers 4` stayed single-threaded at `0.9 fps` / `~28 min`).
+  2. Minor SFX edits forced a full `~28 min` video re-render just to test `verify.py` / `critique.py`.
+  3. `fetch_licensed_assets.py` requested dynamic `thumb.wikimedia.org` URLs even for `<= 2560px` images; `india_parliament` flipped 52 JPEG header bytes across CDN POPs and failed `sources`.
+  4. `transcribe_words.py` used slow `openai-whisper` without VAD, emitted a zero-duration EOF segment (`59.96-59.96`), hallucinated trailing Hinglish, and lacked script context biasing / word-level beat export / pluggable `tinyasr` readiness.
+  5. `check_pacing.py` allowed consecutive identical `media_id`s back-to-back (e.g. Mao 1949 & Red Fort 1947 in Shot 11 -> Shot 12).
+  6. `references/engine-api.md` did not mark `[TOP-LEFT]` vs `[CENTER]` anchors (causing `drawPhotoPrint` Polaroid shifts).
+- **Kya kiya:**
+  - `pipeline.py`: dynamic `chunk_sec = max(8, min(20, ceil(dur / workers)))` when `workers > 1`; added draft-only `preview-sound` action (remixes latest `silent.mp4` -> `qa/sound_preview.preview.mp4` without touching `.studio/latest.json` or `audit.json`); passes `--script` + `--emit-beats beats.json` to `transcribe_words.py`.
+  - `scripts/fetch_licensed_assets.py`: prefers static `upload.wikimedia.org` original URL when `w <= 2560` (falls back to `thumburl` for larger files).
+  - `studio/sources.py`: keeps strict raw SHA-256 on `upload.wikimedia.org`; adds decoded RGB pixel-delta check (`mean < 1.5`, same size) strictly for dynamic `thumb.wikimedia.org` POP re-encoding.
+  - `scripts/transcribe_words.py`: pluggable `--engine {auto,faster-whisper,openai-whisper,tinyasr}` (`auto` prefers `faster-whisper` int8 CPU + `vad_filter=True`), `--script` context prompt extraction, `sanitize_segments()` dropping zero-duration/empty EOF segments transparently, ready `ctypes` adapter for `dkaraush/tinyasr` v10+ (`tinyasr_file_set_context` + word timestamps), and `--emit-beats`.
+  - `scripts/check_pacing.py`: blocks consecutive identical `media_ids` unless `"continuation": true` is explicitly set.
+  - `references/engine-api.md`: added `[TOP-LEFT]`, `[CENTER]`, `[LEFT-CENTER]` anchor labels.
+- **Kyun kiya:**
+  - ~4× faster lossless PNG rendering on multi-core CPUs, ~15s audio-only iteration, zero CDN byte-flake false failures, cleaner/faster Hinglish transcription with ready `tinyasr` evaluation slot, stricter visual anti-repetition, and zero coordinate confusion.
+- **Verified & DO NOT:**
+  - Verified: `py_compile` clean on all 5 files, `doctor.py` -> `0 fail | 0 warn`, `unittest discover -s tests` -> `21/22` pass (only `test_protected_publication` failed with `FileNotFoundError` because `openssl` is not installed on Windows `PATH`), 5 focused Phase 1 unit checks passed, `faster-whisper base` (`beam_size=5, vad_filter=True`) ran in `15.6s` with `STT flags=0` (`small` in `93.4s` vs `222s` on `openai-whisper`), and `pipeline.py preview-sound` produced `qa/sound_preview.preview.mp4` (`VERIFY: OK`, `CRITIQUE: PASS`, `latest.json` untouched).
+  - Do not allow `preview-sound` to write `.studio/latest.json`, `audit.json`, or `review.json`.
+  - Do not apply the `thumb.wikimedia.org` pixel-delta fallback to static `upload.wikimedia.org` URLs (must stay strict SHA-256).
+  - Do not use `beam_size=1` or auto-inject Roman script keywords as Whisper `initial_prompt` on `lang=hi` (collapsed `faster-whisper small` to 3 garbled segments; keep `beam_size=5` and `--use-script-prompt` opt-in).
+
+
+---
+
+## 32. Native Skia Canvas2D Renderer (`scripts/render_native.mjs`) — 20.9× Faster, `< 1/255` Parity vs Chrome
+
+- **Problem kya aa rhi thi:**
+  - Headless Chrome PNG screenshot capture (`render_parallel.mjs`) spent ~80–90% of render time inside browser IPC + PNG encode/decode (`1,672.0s` / `27.9 min` for 60s @ 1080p 24fps, `0.9 fps`).
+- **Kya kiya:**
+  - Added `@napi-rs/canvas` (`package.json` + `package-lock.json`; prebuilt Windows/Linux/macOS Skia binary, 0 compiler needed).
+  - Created `scripts/render_native.mjs`: resolves `/skill/*` directly via Node 24 `module.registerHooks`, registers all 4 bundled OFL variable fonts (`Oswald`, `Inter`, `JetBrains Mono`, `Noto Sans Devanagari`) via `GlobalFonts.registerFromPath`, provides an exact `ExplainerStage` shim (`drawText`, `drawParagraph`, `drawChip`, `W`, `H`, `ctx`), pipes raw uncompressed `RGBA` directly into FFmpeg BT.709 `libx264` (`crf=19`, `yuv420p`, `colorprim/transfer/colormatrix=bt709`), supports parallel subprocess chunk workers (`--workers N --chunk S`) with SHA-256 content caching, and enforces the exact same production-render guard as `render_parallel.mjs`.
+  - Updated `pipeline.py`: added `--renderer {auto,native,chrome}` (`auto` selects `native` when `@napi-rs/canvas` is installed, else falls back seamlessly to `chrome`).
+  - Updated `scripts/doctor.py`: reports `@napi-rs/canvas` availability.
+  - Updated `plan.md`: added structured **Change 9** + Phase 1.5 entry.
+- **Kyun kiya:**
+  - Eliminates Chrome screenshot IPC + PNG roundtrip **without rewriting a single line of `chapters/chXX.js`**, cuts RAM per worker, preserves exact visual fidelity (including HarfBuzz Devanagari conjunct shaping), and keeps Chrome `render_parallel.mjs` intact as seamless fallback.
+- **Verified & DO NOT:**
+  - Verified on full 60s `projects/india-china-hook` (`1440` frames, `4 × 15s` chunks, `crf=19`, `bt709`):
+    - Wall time: **`79.9s` (`18.0 fps` aggregate)** vs **`1,672.0s` (`0.9 fps`)** in Chrome = **`20.9× faster`**, `34.6 MB` vs `34.7 MB`!
+    - Quantitative parity across ALL `1440` frames: **`mean = 0.43/255`, `p95 = 0.78/255`, `max = 0.95/255`!**
+    - vs Chrome QA evidence (`gate < 14`): `mean = 5.74`, `max = 7.23` (matching Chrome's own `7.16`!).
+    - Verified Devanagari shaping (`फ़ैसलों विश्वविद्यालय हिन्दी अर्थव्यवस्था`), shadows, blur, `multiply` highlights, `letterSpacing`, `roundRect`, `bt709` tags, and side-by-side worst-frame visual inspection.
+  - **DO NOT** remove `render_parallel.mjs` (stays as Chrome fallback for any DOM/WebGL/CSS3 scene), and **DO NOT** weaken `render_native.mjs`'s `.studio/<run>/silent.mp4` production guard.
+  - Full 13-gate `pipeline.py run --workers 4 --renderer native` (`00b30a9ddb23495e92fe43332eb7ac77`) passed all 13/13 gates in **`3m 37s`** (`render`: **`71.9s`**, `23.3×` faster than Chrome's `1,672.0s`!), final with-audio parity vs Chrome `candidate.mp4` (`df9ffe14`): `mean=0.43/255, p95=0.78/255, max=0.95/255`, `-14.0 LUFS / -1.7 dBTP`, `36.42 MB`.
+  - Also fixed `studio/sources.py` (`_strip_utm`) so Wikimedia analytics query param differences (`utm_content=thumbnail_unscaled` vs `original`) do not falsely fail `recheck_photo()` on existing manifests while preserving exact scheme/host/path/non-UTM checks.

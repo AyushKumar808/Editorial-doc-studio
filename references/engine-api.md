@@ -31,25 +31,26 @@
 - **`withCamera(ctx, cam, drawFn, opts = {})`** — opts: `W, H, pivotX, pivotY, depth, shakeX=0, shakeY=0, t, hitTimes, shakeAmp=14` (`try/finally` safe)
 
 ## Plates, Media & Transitions
+> **Anchor contract:** `[TOP-LEFT]` means `(x, y)` is the box's top-left corner; `[CENTER]` means `(x, y)` is the center point.
 - **`drawPlate(ctx, kind, W = 1920, H = 1080)`** — `kind`: `"paper" | "ledger" | "slate" | "blueprint" | (else charcoal)`
-- **`drawCover(ctx, img, x, y, w, h, opts = {})`** — opts: `zoom=1, panX=0.5, panY=0.5, filter="none", alpha=1, radius=0`
-- **`drawPhotoPrint(ctx, img, x, y, w, h, opts = {})`** — opts: `angle=0, border=16, zoom=1.04, panX=0.5, panY=0.25, filter="contrast(1.08) sepia(0.16)", tape=true, paper="#F5EFE3", alpha=1`
+- **`drawCover(ctx, img, x, y, w, h, opts = {})`** — `[TOP-LEFT]` opts: `zoom=1, panX=0.5, panY=0.5, filter="none", alpha=1, radius=0`
+- **`drawPhotoPrint(ctx, img, x, y, w, h, opts = {})`** — `[TOP-LEFT]` *(x, y is top-left, NOT center!)* opts: `angle=0, border=16, zoom=1.04, panX=0.5, panY=0.25, filter="contrast(1.08) sepia(0.16)", tape=true, paper="#F5EFE3", alpha=1`
 - **`drawPaperTearWipe(ctx, imgBefore, imgAfter, p, W = 1920, H = 1080, opts = {})`** — opts: `{ before, after }`
 - **`drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect, highlights, opts = {})`** — `cropRect=[sx,sy,sw,sh]`; `highlights=[{t0,t1,x,y,w,h,color?,border?,borderWidth?,radius?}]` *(clean borderless soft yellow `rgba(255,226,82,0.62)` multiply sweep; `border` draws only if passed as explicit CSS color string)*; opts: `urlLabel="source.org", badge="VERIFIED SOURCE", tilt=-0.01, paperTint=true, paperColor=PAL.docWhite, bgBlur=8, bgGrade="editorial_clean", dimOthers=0`
 
 ## Typography, Cards, Stamps & Subtitles
-- **`drawHeader(stage, kicker, title, opts = {})`** — opts: `dark=true, alpha=1, x=96, y=78, kickerColor=PAL.goldBright, maxWidth=1400`
-- **`drawArchivalTag(stage, text, x, y, alpha = 1, accent = PAL.china)`**
-- **`drawMarkerStrip(stage, text, x, y, progress, opts = {})`** — opts: `size=54, bg=PAL.goldBright, color=PAL.ink, family=FONT.display, weight=800, align="left", padX=22, padY=10, skew=-0.05, maxWidth=1400, alpha=1`
-- **`drawRubberStamp(stage, text, x, y, hitProgress, opts = {})`** — opts: `color=PAL.china, angle=-0.10, size=48, backing=false` *(never `PAL.goldBright` when `backing:true`!)*
-- **`drawArchivalCard(ctx, x, y, w, h, opts = {})`** — opts: `bg="#FAF6EE", border="rgba(23,26,31,0.16)", angle=0, shadow=0.34, tape=false, pin=null, alpha=1`
+- **`drawHeader(stage, kicker, title, opts = {})`** — `[TOP-LEFT]` opts: `dark=true, alpha=1, x=96, y=78, kickerColor=PAL.goldBright, maxWidth=1400`
+- **`drawArchivalTag(stage, text, x, y, alpha = 1, accent = PAL.china)`** — `[TOP-LEFT]`
+- **`drawMarkerStrip(stage, text, x, y, progress, opts = {})`** — `[TOP-LEFT]` (or `align: "center"|"right"`) opts: `size=54, bg=PAL.goldBright, color=PAL.ink, family=FONT.display, weight=800, align="left", padX=22, padY=10, skew=-0.05, maxWidth=1400, alpha=1`
+- **`drawRubberStamp(stage, text, x, y, hitProgress, opts = {})`** — `[CENTER]` opts: `color=PAL.china, angle=-0.10, size=48, backing=false` *(never `PAL.goldBright` when `backing:true`!)*
+- **`drawArchivalCard(ctx, x, y, w, h, opts = {})`** — `[TOP-LEFT]` opts: `bg="#FAF6EE", border="rgba(23,26,31,0.16)", angle=0, shadow=0.34, tape=false, pin=null, alpha=1`
 - **`drawChapterCard(stage, kicker, title, sub, p, opts = {})`** — opts: `dark=true, accent=PAL.goldBright, bgImg=null`
 - **`drawDocSubtitle(stage, t, cues, opts = {})`** — opts: `size=28, maxWidth=1360, maxLines=3, wordHighlight=true, highlightColor=PAL.goldBright, spokenColor, upcomingColor, highlightBg=null, bg` *(uses exact `cue.words[]` if present, else length-weighted sweep; Devanagari-safe; `y: 930..1080` safe zone)*
 
 ## Kinetic Documentary Widgets
-- **`drawCounter(stage, value, x, y, progress, opts = {})`** — rolling number counter (`{ current, formatted }`); opts: `from=0, prefix="", suffix="", decimals=0, locale="en-US"|"en-IN", fmt, size=118, weight=700, color, align="center", ease="eo", label, delta, deltaColor, deltaBg, source, dark=true, bar=false, barColor, barWidth=220`
-- **`drawTimelineRail(stage, x, y, w, events, progress, opts = {})`** — `events=[{year,title,sub?,color?,highlight?,pos?}]`; opts: `dark=true, activeColor=PAL.goldBright, alternate=true, titleSize=23, yearSize=30, subSize=17, t=0, pulseActive=true, maxLabelWidth`
-- **`drawCalloutCircle(ctx, cx, cy, rx, ry, progress, opts = {})`** — hand-drawn Vox loop/underline; opts: `mode="circle"|"underline", color=PAL.accentA, width=6, seed=17, wobble=6, passes=1, angle=-0.05, alpha=1, glow=false`
+- **`drawCounter(stage, value, x, y, progress, opts = {})`** — `[CENTER]` (when `align:"center"`) rolling number counter (`{ current, formatted }`); opts: `from=0, prefix="", suffix="", decimals=0, locale="en-US"|"en-IN", fmt, size=118, weight=700, color, align="center", ease="eo", label, delta, deltaColor, deltaBg, source, dark=true, bar=false, barColor, barWidth=220`
+- **`drawTimelineRail(stage, x, y, w, events, progress, opts = {})`** — `[LEFT-CENTER]` (`y` is rail centerline!) `events=[{year,title,sub?,color?,highlight?,pos?}]`; opts: `dark=true, activeColor=PAL.goldBright, alternate=true, titleSize=23, yearSize=30, subSize=17, t=0, pulseActive=true, maxLabelWidth`
+- **`drawCalloutCircle(ctx, cx, cy, rx, ry, progress, opts = {})`** — `[CENTER]` hand-drawn Vox loop/underline; opts: `mode="circle"|"underline", color=PAL.accentA, width=6, seed=17, wobble=6, passes=1, angle=-0.05, alpha=1, glow=false`
 - **`drawCalloutArrow(ctx, x0, y0, x1, y1, progress, opts = {})`** — hand-drawn curved arrow + chevron head; opts: `color=PAL.goldBright, width=5, bend=0.22, headSize=18, seed=23, wobble=3.5, dashed=false, stage, label, labelBg, labelColor, labelSize`
 - **`drawLowerThird(stage, name, roleTitle, progress, opts = {})`** — editorial ID card safe above `y=930`; opts: `x=96, y=786, accent=PAL.accentA, dark=true, kicker, nameSize=36, roleSize=20, maxWidth=760, alpha=1, outP=0`
 - **`drawCutoutParallax(ctx, stage, bgImg, cutoutImg, opts = {})`** — 3-layer 2.5D parallax (blurred bg → giant headline behind → cutout PNG in front); opts: `cam | (t,start,end,preset,strength), bgDepth=0.28, textDepth=0.58, fgDepth=1.12, bgBlur=6, bgScrim, bgPlate, headline, subHeadline, headlineSize=230, headlineY, fgHeight, fgOffsetX, fgOffsetY, fgShadow=true, grade, gradeIntensity, kicker`

@@ -143,9 +143,11 @@ def fetch_candidates_for_item(item: dict) -> list[dict]:
             continue
         artist = strip_html(meta.get("Artist", {}).get("value", "")) or "Wikimedia Commons contributor"
         lic_url = strip_html(meta.get("LicenseUrl", {}).get("value", ""))
+        # Prefer static upload.wikimedia.org original when <= 2560px to avoid dynamic thumb.wikimedia.org byte drift.
+        dl_url = ii.get("url") if (w <= 2560 and ii.get("url")) else (ii.get("thumburl") or ii.get("url"))
         out.append({
             "title": title,
-            "url": ii.get("thumburl") or ii.get("url"),
+            "url": dl_url,
             "source_page": "https://commons.wikimedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_")),
             "w": w, "h": h,
             "license": lic_reason,

@@ -134,8 +134,20 @@ def check_chapter(cid: str, start: float, end: float, shots: list[dict], bridge_
             streak = 1
         prev_layout = ly
 
-    # Shot continuity: detect internal gaps or overlaps inside chapter
+    # Anti-repetition: no identical media_id back-to-back unless marked "continuation": true
     ordered = sorted(shots, key=lambda x: float(x["t"]))
+    for i in range(len(ordered) - 1):
+        cur_s, nxt_s = ordered[i], ordered[i + 1]
+        if nxt_s.get("continuation") or cur_s.get("continuation"):
+            continue
+        overlap_ids = sorted(set(cur_s.get("media_ids") or []) & set(nxt_s.get("media_ids") or []))
+        if overlap_ids:
+            errs.append(
+                f"[{cid} ({mode})] Consecutive repeat of media_id(s) {overlap_ids} between t={float(cur_s['t']):.1f}s and t={float(nxt_s['t']):.1f}s "
+                f"(pick a distinct source or mark continuation: true)"
+            )
+
+    # Shot continuity: detect internal gaps or overlaps inside chapter
     for i in range(len(ordered) - 1):
         cur_end = float(ordered[i]["end"])
         nxt_start = float(ordered[i + 1]["t"])

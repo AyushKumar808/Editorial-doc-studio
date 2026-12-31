@@ -5,6 +5,7 @@
   "description": "Portable dependency manifest for editorial-doc-studio headless rendering and screenshot capture.",
   "type": "module",
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "playwright-core": "^1.50.0"
   }
 }
