@@ -13,9 +13,12 @@ Workflow: **Main AI writes `shot_plan.json` → `jev_gate.py audit-plan` blind-c
 | Geography, borders, trade routes, migration, multi-country comparison | `animated_map` | `map_engine` | `drawContinuousMapShot` / `drawWorldMap` + `drawGeoArc` (`DataMeet India` always ON TOP) |
 | Action, atmosphere, scale, industry, traffic, crowd, launch, mood | `moving_video` | `pixabay_video` / `nasa_video` / `archive_newsreel` | Real moving footage brings energy (`vintage_frame` automatically if `< 1280px`!) |
 
-## 2. Anti-Laziness Mix & Fallback Ladder
+## 2. Anti-Laziness Mix, Soft B-Roll Targets & Fallback Ladder
 - **No monotony:** Never stack 3 consecutive shots of the same `chosen_type` or `layout`.
-- **No extremes:** Not 100% photos (slideshow feel) and not 100% stock video (generic reel feel). Mix real proofs + charts + archival photos + moving B-roll naturally.
+- **Soft B-roll balance targets (guideline, NOT a forced hard block):**
+  - Modern / economy / hook: `moving_video` **`20–35%`**, `archival_photo` **`25–30%`**, `proof_screenshot` **`15–20%`**, `data_chart` **`10–15%`**, `animated_map` **`10–15%`**.
+  - Archival history / legal investigation: `moving_video` (PD newsreels / moody context) **`10–20%`**, `archival_photo` **`30–40%`**, `proof_screenshot` **`20–25%`**, `data_chart` **`10–15%`**, `animated_map` **`10–15%`**.
+  - Avoid extremes: never `0%` moving footage when good clips exist, and never **`> 45%`** generic stock video (destroys documentary trust).
 - **Fallback Ladder (when ideal asset is missing):**
   1. Historic moving event: `archive_newsreel` → `commons_photo` (`kenBurns` + grade) → moody desaturated B-roll inside `vintage_frame` *(NEVER fake a leader's face!)*
   2. Modern scene: `pixabay_video` (`1080p/4K`) → `pexels_video` (if key set) → `pixabay_photo` / `commons_photo`

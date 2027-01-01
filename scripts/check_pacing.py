@@ -183,6 +183,12 @@ def check_chapter(cid: str, start: float, end: float, shots: list[dict], bridge_
         top_kind, top_n = max(kind_counts.items(), key=lambda kv: kv[1], default=("", 0))
         if top_kind and (top_n / len(ordered)) > 0.75:
             warns.append(f"[{cid} ({mode})] {top_n}/{len(ordered)} shots ({100*top_n/len(ordered):.0f}%) are '{top_kind}' — consider mixing another visual bucket")
+        vid_dur = sum(float(s["end"]) - float(s["t"]) for s in ordered if (s.get("kind") or "").lower().strip() == "video")
+        vid_pct = vid_dur / dur if dur > 0 else 0.0
+        if vid_pct > 0.45:
+            warns.append(f"[{cid} ({mode})] Moving video is {100*vid_pct:.0f}% of duration (>45% soft cap — risk of generic stock-reel feel)")
+        elif vid_dur == 0.0:
+            warns.append(f"[{cid} ({mode})] 0% moving video — consider adding 10-35% real B-roll/newsreel when suitable clips exist")
 
     status = "FAIL" if errs else "PASS"
     print(

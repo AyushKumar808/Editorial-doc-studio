@@ -736,3 +736,37 @@
   - Verified **`python scripts/smoke_test_e2e.py`:** **`8/8 PASS` in `25s`** (`whoosh_2 corr=1.0000`, `hard=0`, `render_native` BT.709 `mean_abs_diff=6.32`, 1-byte `captions.js` hash invalidated).
   - Verified `python -m unittest discover -s tests` after edits (`21/22` pass — only pre-existing `test_protected_publication` missing `openssl`).
   - **DO NOT** remove `ctx.clearRect(0, 0, 160, 90)` from `screen_probe.mjs`'s `sample()`, and **DO NOT** pass `FontFace` without `{ weight: "100 900" }` when comparing variable fonts in Chrome vs Skia.
+
+
+---
+
+## 40. Safe Explicit Post-Approval Project Cleanup (`pipeline.py finalize`)
+
+- **Problem kya aa rhi thi:**
+  - Completed projects left `~150–700+ MB` of `.studio/` runs, `chunks/`, `recapture/`, WAV stems, preview `qa/` outputs, and duplicate strips after delivery when the user only needs the final video + credits (+ audit).
+- **Kya kiya:**
+  - **`pipeline.py` (`finalize` action + `finalize_project()`):** Never runs automatically during `pipeline.py run` — invoked ONLY after the user approves the rendered video. Supports `--dry-run`, safe default (`keep-sources`: preserves small editable source files while deleting `.studio/`, `qa/`, WAV stems, `audio_critique.md`, `_audio_mix.log`, `real_sfx_cues.json`, `*.targets.json`, `*_strip.jpg`, `assets_preview.jpg`, `downloads.json`), and `--video-only` (keeps strictly `final/{candidate.mp4,CREDITS.txt,CREDITS.md,audit.json,verify.jpg}`).
+  - **Safety locks:** Rejects symlinks and non-`READY_FOR_REVIEW`/`APPROVED` statuses; copies & SHA-256 verifies `candidate.mp4`, `CREDITS.txt`, `CREDITS.md`, and `audit.json` against `audit.json["artifacts"]` BEFORE removing a single byte; checks every removal path stays strictly inside `--project`.
+  - **`SKILL.md`:** Added explicit 1-line post-approval `finalize` step.
+- **Kyun kiya:**
+  - Reclaims `150–700+ MB` per finished video with zero risk of deleting a blocked project, unverified export, or `CREDITS.txt`.
+- **Verified & DO NOT:**
+  - Verified on temp project: `BLOCKED` refused, tampered SHA-256 refused, `--dry-run` deleted `0` bytes, default `keep-sources` kept `chapters/` + `assets/` + verified `final/` while removing `.studio/` + stems + `qa/`, and `--video-only` left strictly `final/{candidate.mp4,CREDITS.txt,CREDITS.md,audit.json,verify.jpg}`.
+  - **DO NOT** auto-invoke `finalize` inside `pipeline.py run`, and **DO NOT** remove the SHA-256 copy check before deletion.
+
+
+---
+
+## 41. Soft B-Roll Balance Targets & Anti-AI Editorial Polish (`v4_Ayush` Branch)
+
+- **Problem kya aa rhi thi:**
+  - `check_pacing.py` had no soft moving-video share guidance (`0%` video or `100%` stock reel both passed silently), and `visual-dna.md` did not explicitly ban on-screen vendor/license tags (`PIXABAY`, `CC0`, `PD UNCREDITED`) that break documentary realism.
+- **Kya kiya:**
+  - **`references/visual-decision-rules.md`:** Added topic-aware soft target mixes (`20–35%` moving video on modern/hook topics, `10–20%` on archival history/legal investigations, never `> 45%` generic stock).
+  - **`references/visual-dna.md`:** Added anti-AI editorial polish checklist (no on-screen vendor/license tags — keep credits in `CREDITS.txt`, break repeating marker-strip/Polaroid streaks, add turning-point pins on charts, subtle `0s` ambience + optional J-cuts).
+  - **`scripts/check_pacing.py`:** Added non-blocking `WARN:` when `len(shots) >= 6` and moving video is `0%` or `> 45%`.
+- **Kyun kiya:**
+  - Guides balanced documentary edits without forcing irrelevant stock clips onto archival/legal topics, and pushes visual/audio craft from "automated edit" toward human editorial quality.
+- **Verified & DO NOT:**
+  - Verified `py_compile scripts/check_pacing.py` + `0%` / `100%` / `25%` advisory logic checks; branched cleanly onto `v4_Ayush` (`main` and `v3` left untouched).
+  - **DO NOT** convert soft B-roll targets into hard blocks (breaks authentic history/legal films when no real footage exists).

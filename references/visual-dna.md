@@ -45,4 +45,5 @@
 - **Heavy shake zoom margin:** On full-bleed shots with `hitTimes` shake (`±14px`), keep `zoom ≥ 1.04`.
 - **Highlighter coords:** Never guess — run `measure_highlights.py` and verify on `qa_sheet_*.jpg`.
 - **Official geography:** Always draw `DataMeet India` composite silhouette (`asia_geo.js`) ON TOP of neighbors.
+- **Human-grade anti-AI polish:** Never print license/vendor labels on screen (`PIXABAY`, `CC0`, `PD UNCREDITED`, `1080P B-ROLL` — keep credits in `CREDITS.txt`, use clean editorial context like `"CHINA · MODERN LOGISTICS"`). Vary typography/layouts instead of repeating marker strips + rotated Polaroids on every beat; annotate charts with key turning-point pins (`1978`, `1991`, `2001`); run subtle room/vinyl ambience from `0s` where fitting and consider `0.2–0.3s` audio J-cuts across hard picture cuts.
 - **Per-project quirks:** Put crop/zoom/mislabel notes (wipers, railings, mislabeled buildings) in `projects/<slug>/NOTES.md` (or manifest `note`), never here.

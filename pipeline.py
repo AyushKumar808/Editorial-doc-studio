@@ -614,9 +614,108 @@ def preview_sound(args):
     print(f"DRAFT ONLY: {out_mp4} (not eligible for APPROVED release; run `pipeline.py run` for sealed build.)")
 
 
+def _dir_size(path):
+    if path.is_file():
+        return path.stat().st_size
+    if path.is_dir():
+        return sum(f.stat().st_size for f in path.rglob("*") if f.is_file() and not f.is_symlink())
+    return 0
+
+
+def finalize_project(args):
+    """After user likes the video: SHA-256 copy final bundle -> final/, then remove scratch files."""
+    p = args.project
+    require(not p.is_symlink(), "Unsafe symlink project path")
+    studio = p / ".studio"
+    require(studio.is_dir() and not studio.is_symlink(), "Missing or unsafe .studio directory")
+    latest = read(studio / "latest.json")
+    run_id = latest.get("run") or ""
+    require(run_id and re.fullmatch(r"[0-9a-f]{32}", run_id), "Invalid latest run ID")
+    run_dir = studio / run_id
+    require(run_dir.is_dir() and not run_dir.is_symlink(), "Latest run directory missing")
+    aud = read(run_dir / "audit.json")
+    status = aud.get("status")
+    require(
+        status in ("READY_FOR_REVIEW", "APPROVED"),
+        f"Refusing to finalize status='{status}' (only READY_FOR_REVIEW or APPROVED allowed)",
+    )
+    art = aud.get("artifacts") or {}
+    keep_names = ["candidate.mp4", "CREDITS.txt", "CREDITS.md", "verify.jpg"]
+    for name in ("candidate.mp4", "CREDITS.txt", "CREDITS.md"):
+        src = run_dir / name
+        require(src.is_file() and not src.is_symlink(), f"Missing final artifact: {name}")
+        expected = art.get(name)
+        require(expected and digest(src) == expected, f"SHA-256 mismatch on source {name}")
+
+    final_dir = p / "final"
+    require(not final_dir.is_symlink(), "Unsafe final directory symlink")
+
+    # Build exact removal list (never touches `final/`!)
+    to_remove = []
+    if args.video_only:
+        for item in sorted(p.iterdir()):
+            if item.name == "final":
+                continue
+            to_remove.append(item)
+    else:
+        for rel in (
+            ".studio", "qa", "voice_stem.wav", "bgm_stem.wav",
+            "audio_critique.md", "_audio_mix.log", "real_sfx_cues.json",
+        ):
+            t = p / rel
+            if t.exists():
+                to_remove.append(t)
+        if (p / "assets").is_dir():
+            for pat in ("*.targets.json", "*_strip.jpg"):
+                to_remove.extend(sorted((p / "assets").glob(pat)))
+        if (p / "work").is_dir():
+            for pat in ("*/assets_preview.jpg", "*/downloads.json"):
+                to_remove.extend(sorted((p / "work").glob(pat)))
+
+    total_bytes = sum(_dir_size(x) for x in to_remove)
+    mode_lbl = "video-only" if args.video_only else "keep-sources"
+    if args.dry_run:
+        print(f"DRY RUN finalize ({mode_lbl}) | run={run_id} status={status}")
+        print(f"  KEEP -> {final_dir} ({{candidate.mp4, CREDITS.txt, CREDITS.md, audit.json, verify.jpg}})")
+        print(f"  REMOVE {len(to_remove)} item(s) ({total_bytes / (1024 ** 2):.2f} MB):")
+        for item in to_remove[:20]:
+            print(f"    - {item.relative_to(p).as_posix()} ({_dir_size(item) / (1024 ** 2):.2f} MB)")
+        if len(to_remove) > 20:
+            print(f"    ... +{len(to_remove) - 20} more")
+        return
+
+    # 1) Copy & SHA-256 verify final bundle BEFORE deleting a single byte!
+    final_dir.mkdir(parents=True, exist_ok=True)
+    for name in keep_names:
+        src = run_dir / name
+        if not src.is_file():
+            continue
+        dst = final_dir / name
+        shutil.copy2(src, dst)
+        if name in art:
+            require(digest(dst) == art[name], f"Copy verification failed for {name}")
+    shutil.copy2(run_dir / "audit.json", final_dir / "audit.json")
+    require(digest(final_dir / "audit.json") == digest(run_dir / "audit.json"), "Copy verification failed for audit.json")
+
+    # 2) Safe cleanup strictly inside args.project
+    proj_resolved = p.resolve()
+    freed = 0
+    for item in to_remove:
+        resolved_item = item.resolve()
+        require(proj_resolved in resolved_item.parents, f"Refusing path outside project: {item}")
+        if not item.exists() and not item.is_symlink():
+            continue
+        freed += _dir_size(item)
+        if item.is_dir() and not item.is_symlink():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+    print(f"FINALIZED ({mode_lbl}) | kept={final_dir} | freed={freed / (1024 ** 2):.2f} MB | verified candidate.mp4 sha256={art['candidate.mp4'][:12]}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "seed", "collect", "check", "run", "preview-sound"])
+    parser.add_argument("action", choices=["prepare", "seed", "collect", "check", "run", "preview-sound", "finalize"])
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--audio", type=Path)
@@ -628,6 +727,8 @@ def main():
     parser.add_argument("--mode", choices=["body", "hook"], default="body")
     parser.add_argument("--renderer", choices=["auto", "native", "chrome"], default="auto")
     parser.add_argument("--reuse-render", action="store_true", help="Reuse last silent.mp4 when visual_inputs_sha256 matches byte-for-byte")
+    parser.add_argument("--video-only", action="store_true", help="For finalize: keep ONLY final/ (video + credits + audit + verify.jpg)")
+    parser.add_argument("--dry-run", action="store_true", help="For finalize: preview items and MB to remove without deleting anything")
     args = parser.parse_args()
     args.project = args.project.resolve()
     os.environ["EXPLAINER_PYTHON"] = PY
@@ -638,6 +739,9 @@ def main():
     require(args.project.is_dir(), "Project missing. Run prepare first.")
     if args.action == "preview-sound":
         preview_sound(args)
+        return 0
+    if args.action == "finalize":
+        finalize_project(args)
         return 0
     if args.action == "collect":
         from studio.sources import collect
