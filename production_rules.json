@@ -32,7 +32,7 @@
     "law": 0.10,
     "scam": 0.12
   },
-  "require_shot_plan_audit": false,
+  "require_shot_plan_audit": true,
   "max_static_seconds": 5,
   "min_caption_coverage": 0.85,
   "max_caption_chars": 90,

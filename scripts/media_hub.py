@@ -703,7 +703,7 @@ def search_photos(
                             preview_blobs.append((win_cand.get("source", "?"), win_cand.get("title", "")[:24], f"BEST:{p4.get('decision')}", win_raw))
                         for j, (other_c, _, other_raw) in enumerate(dl_ok):
                             if j != win_i and len(approved) < limit:
-                                other_c["jev"] = {"decision": "GREY_ZONE", "mode": "4up_runner_up", "choice": f"runner_up_{j + 1}"}
+                                other_c["jev"] = {"decision": "RUNNER_UP_UNSCREENED", "mode": "4up_runner_up", "choice": f"runner_up_{j + 1}"}
                                 approved.append(other_c)
                                 if preview_path and len(preview_blobs) < limit:
                                     preview_blobs.append((other_c.get("source", "?"), other_c.get("title", "")[:24], "RUNNER_UP", other_raw))

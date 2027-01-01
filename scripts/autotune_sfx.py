@@ -107,9 +107,10 @@ def analyze_mix(resolved_path: Path, sfx_track_path: Path, orig_audio_path: Path
     )
     c_json = _extract_trailing_json(cp.stdout)
 
-    # 3. Direct masking.lowend_collisions() (exact 30-140 Hz deltas!) + ducked cue_levels() (exact audibility!)
+    # 3. Direct masking APIs: lowend_collisions() + ducked cue_levels() + masked_cues() (zero regex guessing!)
     low_cols = []
     audibility_under = []
+    speech_masked = []
     sheet = json.loads(resolved_path.read_text(encoding="utf-8"))
     orig_src = str(orig_audio_path) if orig_audio_path else (sheet.get("original_audio") or sheet.get("video"))
     if orig_src and Path(orig_src).is_file():
@@ -123,6 +124,11 @@ def analyze_mix(resolved_path: Path, sfx_track_path: Path, orig_audio_path: Path
                     x for x in masking.cue_levels(cues, str(duck_src), orig_src)
                     if x.get("delta_db") is not None and x["delta_db"] < -30.0
                 ]
+            vst = masking.voice_stem(sheet)
+            speech_src = vst or orig_src
+            speech_gain = float(sheet.get("voice_stem_gain_db", sheet.get("base_gain_db")) or 0.0) if vst else 0.0
+            track_for_speech = str(duck_src) if (duck_src and Path(duck_src).is_file()) else str(sfx_track_path)
+            speech_masked = masking.masked_cues(cues, track_for_speech, speech_src, gain_db=speech_gain, clean_voice=bool(vst))
         except Exception:
             low_cols = []
 
@@ -134,6 +140,7 @@ def analyze_mix(resolved_path: Path, sfx_track_path: Path, orig_audio_path: Path
         "critique_text": cp.stdout or "",
         "lowend_collisions": low_cols,
         "audibility_under": audibility_under,
+        "speech_masked": speech_masked,
     }
 
 
@@ -225,20 +232,34 @@ def compute_tweaks(plan: dict, analysis: dict, profiles: dict) -> tuple[dict, li
                 changes.append(f"balance UNDER ({med:+.1f}dB) -> all non-ambient cues {delta:+.1f} dB")
                 break
 
-    # 3. Exact critique `speech` axis masking trims
-    for pr in problems:
-        m_sp = re.search(r"speech:.*?\('([^']+)'\s*([+-]?\d+(?:\.\d+)?)\s*dB vs the voice\)", pr, re.I)
-        m_t = re.search(r"around\s*(\d+):(\d+(?:\.\d+)?)", pr, re.I)
-        if m_sp and m_t:
-            t_sec = int(m_t.group(1)) * 60 + float(m_t.group(2))
-            over_db = float(m_sp.group(2))
-            idx = _match_hit_index(hits, t_sec, m_sp.group(1))
-            if idx is not None:
+    # 3. Exact speech masking trims directly from masking.masked_cues() (zero prose regex!)
+    sp_list = analysis.get("speech_masked")
+    if isinstance(sp_list, list) and sp_list:
+        for mk in sp_list:
+            t_sec = float(mk.get("t", 0.0))
+            over_db = float(mk.get("over_db", 0.0))
+            idx = _match_hit_index(hits, t_sec, str(mk.get("label") or ""))
+            if idx is not None and idx not in swapped_indices:
                 h = hits[idx]
                 cur = float(h.get("gain_db", -6.0))
-                new_g = round(max(GAIN_MIN, cur - (max(1.5, over_db) + 1.5)), 1)
-                _record_patch(h, "gain_db", new_g)
-                changes.append(f"speech[{idx}] '{h.get('sfx')}'@{t_sec:.2f}s (+{over_db:.1f}dB over voice): gain_db {cur}->{new_g}")
+                new_g = round(max(GAIN_MIN, cur - (max(1.5, over_db) + 2.5)), 1)
+                if new_g != cur:
+                    _record_patch(h, "gain_db", new_g)
+                    changes.append(f"speech[{idx}] '{h.get('sfx')}'@{t_sec:.2f}s ({over_db:+.1f}dB vs voice): gain_db {cur}->{new_g}")
+    elif sp_list is None:
+        for pr in problems:
+            m_sp = re.search(r"speech:.*?\('([^']+)'\s*([+-]?\d+(?:\.\d+)?)\s*dB vs the voice\)", pr, re.I)
+            m_t = re.search(r"around\s*(\d+):(\d+(?:\.\d+)?)", pr, re.I)
+            if m_sp and m_t:
+                t_sec = int(m_t.group(1)) * 60 + float(m_t.group(2))
+                over_db = float(m_sp.group(2))
+                idx = _match_hit_index(hits, t_sec, m_sp.group(1))
+                if idx is not None and idx not in swapped_indices:
+                    h = hits[idx]
+                    cur = float(h.get("gain_db", -6.0))
+                    new_g = round(max(GAIN_MIN, cur - (max(1.5, over_db) + 1.5)), 1)
+                    _record_patch(h, "gain_db", new_g)
+                    changes.append(f"speech[{idx}] '{h.get('sfx')}'@{t_sec:.2f}s (+{over_db:.1f}dB over voice): gain_db {cur}->{new_g}")
 
     # 3b. Audibility axis (< 8.0): lift exact duck-buried cue(s) reported by masking.cue_levels() (delta_db < -30 dB)!
     if float(axes.get("audibility", 10.0)) < 8.0:

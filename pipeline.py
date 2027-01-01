@@ -184,6 +184,7 @@ class Build:
         self.strict_plan = strict_plan
         self.reuse_sources = reuse_sources
         self.used_cached_sources = False
+        self.used_unscreened_media = os.environ.get("STUDIO_ALLOW_UNSCREENED_MEDIA") == "1"
         self.out = p / ".studio" / uuid.uuid4().hex
         self.out.mkdir(parents=True)
         self.qa = self.out / "qa"
@@ -234,12 +235,13 @@ class Build:
                 overrides = {}
                 if plan_p.is_file():
                     for sh in read(plan_p).get("shots") or []:
-                        if plain(sh.get("override_reason")):
+                        reason = str(sh.get("override_reason") or "").strip()
+                        if len(reason) >= 15:
                             overrides[str(sh.get("id"))] = True
                 unresolved = [d.get("id") for d in disputed if str(d.get("id")) not in overrides]
                 if unresolved:
                     msg = (
-                        f"shot_plan_audit.json has {len(unresolved)} DISPUTED shot(s) without override_reason: "
+                        f"shot_plan_audit.json has {len(unresolved)} DISPUTED shot(s) without override_reason (>=15 chars): "
                         f"{', '.join(str(x) for x in unresolved[:8])}"
                     )
                     if require_plan:
@@ -274,7 +276,13 @@ class Build:
         for stage in GATES[len(STATIC) :]:
             if not self.gate(stage, getattr(self, stage)):
                 return self.finish("BLOCKED")
-        return self.finish("DRAFT_REUSED_SOURCES" if self.used_cached_sources else "READY_FOR_REVIEW")
+        if self.used_unscreened_media:
+            final_status = "DRAFT_UNSCREENED"
+        elif self.used_cached_sources:
+            final_status = "DRAFT_REUSED_SOURCES"
+        else:
+            final_status = "READY_FOR_REVIEW"
+        return self.finish(final_status)
 
     def finish(self, status):
         self.report["status"] = status
@@ -689,7 +697,7 @@ def preview_sound(args):
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     log = command(
         PY,
-        SCRIPTS / "timeline_to_cues.py",
+        SCRIPTS / "autotune_sfx.py",
         "--project",
         p,
         "--voice",
@@ -698,14 +706,15 @@ def preview_sound(args):
         silent,
         "--out-audio",
         out_mp4,
-        "--run",
-        "--strict-verify",
-        "--strict-critique",
+        "--max-rounds",
+        "2",
+        "--voice-depth",
+        "normal",
         "--ceiling-db",
         "-1.5",
     )
     print(log.strip())
-    print(f"DRAFT ONLY: {out_mp4} (not eligible for APPROVED release; run `pipeline.py run` for sealed build.)")
+    print(f"DRAFT ONLY (auto-tuned via autotune_sfx.py <=2 rounds): {out_mp4} (not eligible for APPROVED release; run `pipeline.py run` for sealed build.)")
 
 
 def _dir_size(path):

@@ -987,3 +987,30 @@
   - Verified: `py_compile`, `test_entry49_speed_quality.py` (`4/4 PASS`), `evals/run_evals.py`, full `unittest discover -s tests`, and `smoke_test_e2e.py`.
   - *Honest caveats:* `transcribe_words.py`'s watchdog was syntax/logic-verified (not triggered against a live throttled HuggingFace CDN stall); Pillar 3's 5 security/copyright/cache/chart items (`capture_pdf_proof.py` redirect SSRF, `sources.py:313` PD fallback, `common.py` audio `tool_hash`, `finalize` `--release` check, `drawLineChart` tuple ticks) remain separate next work; a stopwatch-timed real 60s `india-china-v4` rebuild is still needed to measure end-to-end wall-clock drop.
   - **DO NOT** weaken `critique.py`, `verify.py`, or `publish.py`, **DO NOT** pass `--reuse-sources` for final `APPROVED` releases, **DO NOT** leave `mix.py` `max_dur` shorter than `peak_ms` on `anchor="peak"` cues, and **DO NOT** guess regexes against `critique.py` prose when `--json` + `masking.py` APIs exist.
+
+
+---
+
+## 50. 4-Point Smart Anti-Bypass Lockdown (`require_shot_plan_audit: true`, Key-Aware Jev Gate, `DRAFT_UNSCREENED` Lock & `preview-sound -> autotune_sfx.py`)
+
+- **Problem kya aa rhi thi (honest post-Entry-#49 audit):**
+  1. `production_rules.json` still had `"require_shot_plan_audit": false`, so default `pipeline.py run` only warned when `shot_plan_audit.json` was skipped or `DISPUTED` shots had trivial/missing `override_reason`.
+  2. `studio/editorial.py` only warned when a photo/video receipt omitted `"jev"` entirely (even when `TYPESAFE_API_KEY` was configured), and `media_hub.py` labeled losing Best-of-4 candidates `"GREY_ZONE"` (`4up_runner_up`), letting an agent pick a rejected runner-up without individual Jev screening.
+  3. `--allow-unscreened-media` only printed a `WARN` without locking `audit.json["status"]` out of `publish.py` `APPROVED` signing.
+  4. `pipeline.py preview-sound` and `SKILL.md` still ran/recommended raw `timeline_to_cues.py` instead of `scripts/autotune_sfx.py`, and `autotune_sfx.py` still parsed `speech:` prose with regex instead of calling `masking.masked_cues()` directly.
+- **Kya kiya:**
+  - **`production_rules.json`:** Flipped `"require_shot_plan_audit": true` (default ON — intentionally updates `tool_hash()`). Creative choices (`genre_video_targets` soft warnings, SFX placement taste) stay completely unblocked.
+  - **`pipeline.py`:** Enforced `len(override_reason.strip()) >= 15` on every `DISPUTED` shot; tracked `self.used_unscreened_media` and stamped **`"DRAFT_UNSCREENED"`** (takes precedence over `"DRAFT_REUSED_SOURCES"` — locked out of `publish.py` `APPROVED` signing!); wired **`preview-sound`** directly to **`scripts/autotune_sfx.py --max-rounds 2 --voice-depth normal --ceiling-db -1.5`**.
+  - **`studio/editorial.py` & `scripts/media_hub.py`:** Always hard-block `RUNNER_UP_UNSCREENED` / `4up_runner_up` (renamed losing Best-of-4 runner-ups from `GREY_ZONE` -> `RUNNER_UP_UNSCREENED`). Made missing `"jev"` / `no_api_key` / `no_jev_data` / `bypassed` **key-aware**: **hard-block when `TYPESAFE_API_KEY` is configured**, clean offline `WARN` when unset (preserves free/offline & CI workflows!).
+  - **`scripts/autotune_sfx.py`:** Added direct `masking.masked_cues()` call inside `analyze_mix()` (`speech_masked` list) so speech masking trims use real API output (zero prose regex when `speech_masked` is present).
+  - **`SKILL.md`:** Replaced raw `preview-sound` guidance with mandatory `autotune_sfx.py`-backed `pipeline.py preview-sound` rule.
+  - **`tests/fixture.py` & `tests/test_entry50_lockdown.py` (new):** Added minimal synthetic `shot_plan.json` + `shot_plan_audit.json` to `fixture.py` and 5 targeted unit tests covering every new lock.
+- **Kyun kiya:**
+  - Moves zero-excuse process/safety rules from "polite `SKILL.md` suggestions" into enforceable code laws while keeping free/offline runs and genuine creative choices (`SFX` taste, video % in history/law docs, legitimate `>= 15`-char `override_reason`) completely unrestricted.
+- **Iteration Trail:**
+  1. Initial parallel `py_compile` + `evals/run_evals.py` hit a transient Windows `[WinError 5]` `.pyc` lock on `autotune_sfx.pyc`; re-ran `py_compile` sequentially.
+  2. Initial `test_entry50_lockdown.py` offline case #3 passed the key-aware Jev warning then raised `FileNotFoundError: editorial.json` inside `coverage()` -> added minimal `editorial.json` + `storyboard_spine.json` in temp dir.
+- **Verified & DO NOT:**
+  - Verified: `py_compile`, `evals/run_evals.py` (`100/100`), `smoke_test_e2e.py` (`8/8 PASS`), `test_entry50_lockdown.py` (`5/5 PASS`), full `unittest discover -s tests` (`52/53` pass — only pre-existing `test_protected_publication` missing `openssl` on Windows `PATH`).
+  - *Honest remaining notes:* `balance` inside `autotune_sfx.py` still reads `critique.py` prose (since `critique.py --json` omits raw `balance_db`), `LOW_SUB_SWAP_POOL` intentionally stays tasteful (`stamp_thud`, `wood_knocks`), and creative SFX/visual taste stays with the editor AI.
+  - **DO NOT** flip `require_shot_plan_audit` back to `false`, **DO NOT** allow `DRAFT_UNSCREENED` or `DRAFT_REUSED_SOURCES` through `publish.verify()`, and **DO NOT** hide `4up_runner_up` candidates behind `"GREY_ZONE"`.

@@ -483,28 +483,35 @@ def assets_gate(p, metrics):
         )
         origins[source] = hashes[a["sha256"]] = k
         require(counts[k] <= RULES["max_shots_per_source"], f"{k}: reused in {counts[k]} shots")
-        # Anti-bypass media integrity check (catches --no-jev bypasses & wrong-country metadata like vid_china_port=Vietnam!)
+        # Anti-bypass media integrity check (catches --no-jev bypasses, 4up losers, missing Jev when keyed, & wrong-country metadata!)
         if a["kind"] in ("photo", "video"):
             allow_unscreened = os.environ.get("STUDIO_ALLOW_UNSCREENED_MEDIA") == "1"
             rec_data = receipt(p, k)
             jv = rec_data.get("jev") if isinstance(rec_data.get("jev"), dict) else None
             jv_dec = str((jv or {}).get("decision") or "").upper()
-            if jv_dec in ("BYPASSED_NO_JEV", "AUTO_REJECT", "COUNTRY_MISMATCH") and not allow_unscreened:
-                require(False, f"{k}: blocked media screening status '{jv_dec}' (re-fetch with Jev enabled!)")
-            elif not jv:
-                print(f"WARN | {k} ({a['kind']}): receipt lacks Jev screening verdict (legacy or external download)", flush=True)
+            jv_mode = str((jv or {}).get("mode") or "").lower()
+            import sys as _sys
+            _scripts = str(ROOT / "scripts")
+            if _scripts not in _sys.path:
+                _sys.path.insert(0, _scripts)
+            _jg = None
+            has_jev_key = False
+            try:
+                import jev_gate as _jg
+                has_jev_key = bool(_jg.get_config().get("api_key"))
+            except ImportError:
+                pass
             if not allow_unscreened:
-                import sys as _sys
-                _scripts = str(ROOT / "scripts")
-                if _scripts not in _sys.path:
-                    _sys.path.insert(0, _scripts)
-                try:
-                    import jev_gate as _jg
+                if jv_dec in ("BYPASSED_NO_JEV", "AUTO_REJECT", "COUNTRY_MISMATCH", "RUNNER_UP_UNSCREENED") or jv_mode == "4up_runner_up":
+                    require(False, f"{k}: blocked media screening status '{jv_dec or jv_mode}' (re-fetch/screen with Jev enabled!)")
+                if not jv or jv_mode in ("no_api_key", "no_jev_data", "bypassed"):
+                    if has_jev_key:
+                        require(False, f"{k} ({a['kind']}): receipt lacks verified Jev verdict while TYPESAFE_API_KEY is configured (re-fetch via media_hub.py/fetch_licensed_video.py with Jev ON!)")
+                    print(f"WARN | {k} ({a['kind']}): receipt lacks Jev screening verdict (TYPESAFE_API_KEY unset — offline mode)", flush=True)
+                if _jg is not None:
                     mc = _jg.check_metadata_conflict(k.replace("_", " "), "", rec_data.get("title", ""), rec_data.get("tags", ""))
                     if mc:
                         require(False, f"{k}: {mc['reason']} (replace clip — never hide mismatch with vague labels!)")
-                except ImportError:
-                    pass
     metrics["media"] = {
         k: dict(kind=media[k]["kind"], sha256=media[k]["sha256"], shots=n) for k, n in counts.items()
     }

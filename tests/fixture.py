@@ -84,6 +84,28 @@ def build(p):
     )
     write(p / "assets_manifest.json", dict(assets=[entry]))
     write(
+        p / "shot_plan.json",
+        dict(
+            shots=[
+                dict(
+                    id="s01",
+                    t=0,
+                    end=6,
+                    narration=quote,
+                    chosen_type="proof_screenshot",
+                )
+            ]
+        ),
+    )
+    write(
+        p / "shot_plan_audit.json",
+        dict(
+            auto_locked=["s01"],
+            disputed=[],
+            note="Synthetic test fixture audit",
+        ),
+    )
+    write(
         p / "work/ch00/timeline_ch00.json",
         dict(
             chapter="ch00",
