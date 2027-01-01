@@ -2,6 +2,8 @@
 
 > **Channel Goal:** Pooray YouTube channel ke **har tarah ke documentary videos** (History, Wars, Geopolitics, Economics, India Politics/Law/Scams, Business Case Studies, Science/Space/Tech, True Crime, Biographies, Society/Infra) **Nitish Rajput / Dhruv Rathee** level quality par banana — **zero quality drop**, **zero copyright strike risk**, **fast repeatable workflow**.
 >
+> **Git Branch Rule (Mandatory):** Jab tak user naya branch/version explicitly na bole, **saare commits aur pushes sirf `v4_Ayush` branch (`origin/v4_Ayush`) par hi karo.** `main` (`f422815`) aur `v3` (`cea3265`) ko kabhi mat chhedo!
+>
 > **How to use this file:** Koi bhi future AI agent ya developer is file ko padh kar bina guesswork ke kaam kar sake, isliye **har change mein 4 cheezein detail mein likhi hain**:
 > 1. **Problem kya hai?** (Current code/architecture mein exact dikkat aur file path)
 > 2. **Iske wajah se dikkat kya aa rahi hai?** (Real production run mein jo failures/slowness/quality loss dekha gaya)
@@ -20,7 +22,206 @@
 
 ---
 
-## 1. Real Baseline (60-Second India vs China Test Run se Mile Exact Facts)
+## 1. v4_Ayush Top-Priority Problems (Abhi Baki Asli Root-Cause — Senior Chat Audit)
+
+> **Sabse Zaroori Insight (Pehle Ye Samjho):**
+> Engineering aur pipeline (`13/13` gates, native Skia `23×` speed, moving `.mp4` B-roll, `Jev 1.14`, World Bank API, `finalize`) ab kaam kar rahi hai. Ab video ko **`7/10` ("achha automated edit")** se **`9/10` (*Vox / Johnny Harris / The Economist / LEMMiNO / Nitish Rajput / Dhruv Rathee*)** par le jaane mein **code ka bug nahi, filmmaking craft ke ye 5 asli problems** roke huye hain.
+>
+> *(Note: Is section ke saare line numbers current `v4_Ayush` branch `fe9a3bb` ke `scripts/doc_engine.js` se verify kiye gaye hain.)*
+
+---
+
+### Problem 1 — Box-UI & Fake Dashboard Syndrome (Sabse Bada "Cheap AI / Template" Feel)
+
+#### 1. Problem kya hai?
+- Asli dikkat *"dark background vs light background"* nahi hai — asli dikkat **code se bane UI boxes / CSS pills / synthetic grid plates aur unke andar band text** hai.
+- Current `scripts/doc_engine.js` ke default helpers yehi dashboard look banate hain:
+  - **`drawPlate()` (`line 492–536`):** `blueprint`, `slate`, aur dotted `charcoal` radial gradient + grid lines (real film backdrop nahi, 2015 PowerPoint slide lagta hai).
+  - **`drawArchivalTag()` (`line 735–746`):** Har shot ke kone mein solid dark box (`rgba(12,14,18,0.88)`) + side coloured patti + monospace text (`CHINA · 1950s`, `FACT CHECK #1`).
+  - **`drawMarkerStrip()` (`line 748–763`):** `fillRect` se slide hoti hui tedhi solid rectangle + shadow aur uske andar text (`THE WORLD'S FACTORY`, `SAME START LINE?`).
+  - **`drawRubberStamp()` (`line 765–784`):** `backing: true` ke saath cream rectangle + double border (`FATAL ERROR`, `PENDING · 80 FILES`).
+  - **`drawLowerThird()` (`line 1601–1645`):** Heavy dark card wipe box.
+  - **`drawIsoBar()` (`line 1091`) & `drawFactoryIcon()` (`line 1169`):** 3D extruded isometric bars aur chhote cartoon vector smokestacks — real footage/photo ke bagal mein sasta clip-art lagte hain.
+  - **`drawCityPin()` (`line 1052–1076`):** Optional `bg` ke saath map ke upar black floating label boxes.
+  - **On-screen vendor/license tags:** Demo labels jaise `"PIXABAY 1080P B-ROLL"`, `"(CC0)"`, `"(PD UNCREDITED)"` — koi top creator screen pe ye nahi likhta (credits sirf `CREDITS.txt` mein jaate hain!).
+
+#### 2. Iske wajah se dikkat kya aa rahi hai?
+- Viewer ka dimaag **1 second mein** dark grid + floating pills + skewed colour strips + glowing text dekh kar video ko *"generic AI template / PowerPoint / coding tutorial"* tag kar deta hai.
+- Har 2nd shot pe wahi 2 primitives (`drawMarkerStrip` + `drawArchivalTag` + rotated `drawPhotoPrint` Polaroid) repeat hone se **"script se generated video"** saaf pakda jaata hai.
+- Phone screen (din ki roshni mein — India ki primary audience!) par dark grey frosted cards aur chhota neon/blue/white text muddy lagta hai.
+- *Asli comparison:*
+
+| Cheap code-UI feel (abhi ho raha hai) | Top documentary feel (jo chahiye) |
+| :--- | :--- |
+| Solid blue/black gradient + grid background | Full-bleed real footage / graded photo / warm textured ivory paper (`#F4EFE2`) ya parchment atlas map |
+| Text ko box / pill / patti / double-border mein band karna | Seedha visual par **bare typography** — soft feathered shadow/scrim ya sirf `1px` hairline rule |
+| `fillRect` se slide hone wale title boxes & rubber stamps | Slow mask/fade reveal, clean typography tracking, depth-of-field blur, subtle Ken Burns |
+| Map/chart ke andar CSS badges aur floating boxes | Clean ink labels, patli leader line, direct line-end numbers (*Economist / FT / LEMMiNO* style) |
+
+#### 3. Isko kaise solve karna hai?
+- **Legacy box-UI helpers ko delete mat karo** (purane projects break na hon) — unhe `references/engine-api.md` aur `references/visual-dna.md` mein **`[LEGACY BOX-UI — DO NOT USE IN NEW FILMS]`** mark karo.
+- **Naye Zero-Box Cinema Helpers `scripts/doc_engine.js` mein jodo:**
+  - `drawBareTitle(stage, kicker, headline, progress, opts)`: seedha full-bleed footage/photo (soft feathered scrim ke saath) ya warm ivory paper par clean bare `Oswald`/`Georgia` typography + optional `1px` hairline rule (ZERO background box/patti!).
+  - `drawMinimalLowerThird(stage, name, role, progress, opts)`: dark card wipe hatakar sirf `1px–2px` accent vertical/horizontal hairline + crisp bare text.
+  - `drawFlatBarChart(stage, rect, bars, progress, opts)`: *The Economist / FT* print-style flat 2D bars + hairline grid + generous whitespace + direct value labels (replaces 3D `drawIsoBar`).
+  - `drawLineChart()` upgrade: turning-point annotation pins (`1978: Deng`, `1991: Reforms`, `2001: WTO`) + subtle `ser.fill` gradient area tint + smart endpoint label offset taaki `"INDIA · $3.9T"` curve ko na chhooye.
+  - `drawCornerCitation(stage, text, opts)`: tiny minimalist uppercase text corner tag (no black box, no coloured side stripe, no vendor/license word like `PIXABAY`/`CC0`).
+- **Dark vs Light ka sahi rule:** Blindly har video pe 75% light mat thooso! Policy/Economy/History/Data/Maps par **65–75% Warm Ivory Paper (`#F4EFE2`)** rakho; Crime/War/Espionage/Night Tech (*LEMMiNO / MagnatesMedia*) par **moody full-bleed dark-graded footage + bare typography** rakho. **Invariant hamesha ek hi rahe: `ZERO BOX-UI` light aur dark dono mein!**
+
+#### 4. Aise hi kyun solve karna hai?
+- *Dark-only* ya *Light-only* force karne se topic ka mood bigad jaata hai; asli bura look colour se nahi **box-UI gimmicks** se aata hai.
+- `drawRubberStamp` ko *poora ban* karne ke bajay **`backing: false` multiply-ink stamp (max 1× per film)** rakhna *Johnny Harris / Nitish Rajput* investigative feel deta hai — sirf cream plaque box + spam hatana hai.
+- Pure legacy exports rakhne se `tests/` aur old projects 100% safe rehte hain.
+
+---
+
+### Problem 2 — Low-Value Proof Presentation (`"Box mein Wikipedia + upar link"`) → Style 4 Macro Zoom & Split Dossier
+
+#### 1. Problem kya hai?
+- `drawScreenshotSpotlight()` (`scripts/doc_engine.js:644–670`) ek chunky **`46px` dark browser bar (`#1E2430`)**, fake **macOS dots (`#EF4444`, `#F59E0B`, `#10B981`)**, aur **`#334155` URL bar** draw karta hai.
+- Uske andar poora dense Wikipedia paragraph chhote text mein fit kar diya jaata hai (aur `cropRect` tight hone par top/bottom lines aadhi kat jaati hain — jaise `chk_famine.jpg` mein `(PRC).[21]...` aur `inefficiencies` kata tha!).
+
+#### 2. Iske wajah se dikkat kya aa rahi hai?
+- Screenshot cinema nahi, **cheap screen-share box / coding tutorial** lagta hai.
+- Mobile viewers ko chhote-chhote Wikipedia letters padhne mein strain hota hai — trust aur authority badhne ke bajay "low value" feel aata hai.
+- `drawDeclassifiedDoc` ab honest `__studioTrace("proof", img)` emit karta hai (`965e573` pe fixed), par uska crop/framing abhi bhi pure full-paragraph card jaisa lagta hai.
+
+#### 3. Isko kaise solve karna hai?
+`scripts/doc_engine.js` mein **2 naye Zero-Box Proof Helpers** add karo (100% compatible with V2 `screen_probe.mjs` `>= 6%` rule!):
+1. **`drawEditorialProof(ctx, stage, img, t, start, end, cropRect, highlights, opts)`:**
+   - **Zero browser dots, zero `#1E2430` top bar, zero URL pill!**
+   - **Dynamic Macro Zoom (`250–350%` feel):** `0.35s` slight wide context → smooth punch-in zoom exact spoken `1–2` `targets.json` lines par taaki wo sentence screen ka `~65–70%` area bhare!
+   - Upar/neeche ki lines soft blur/dim fade, target line par crisp soft-yellow `multiply` sweep + optional subtle hand-drawn underline (`drawCalloutCircle`).
+   - Minimal corner citation (`SOURCE · WIKIPEDIA · 1959`) — NO chunky URL bar!
+   - Clean crop padding (top/bottom lines kabhi half-cut na hon — `targets.json` line box + generous vertical margin).
+2. **`drawSplitDossier(ctx, stage, photoImg, proofImg, t, start, end, opts)` ("Style 4 DNA"):**
+   - Warm ivory paper base (`#F4EFE2`), hairline rules, sharp black ink (`#181B21`), serif italic kicker/quote, left side crisp B&W archival portrait (Jev `subjectBox` face-safe!), right side clean zero-box proof excerpt OR pop-out big stat (`15–46 MILLION`, `80 AGENCIES`) — **luxury *Economist / FT / Vox / Nitish Rajput* vibe!**
+
+#### 4. Aise hi kyun solve karna hai?
+- **Critical V2 `6%` anti-cheat trap bachane ke liye:** Agar hum sirf typed `Georgia` quote upar utha dein aur peeche screenshot ko `opacity: 0.1` kar dein, to `screen_probe.mjs` `< 6%` pixel diff bol kar **`visual` gate block** kar dega! Macro-cropped **asli screenshot strip** ko crisp foreground paper card pe rakhna dono kaam ek saath karta hai: **10/10 Vox/Style-4 readability AND 100% genuine V2 pixel-evidence proof!**
+- Real *Style 4* dossier viewer ko instant editorial trust deta hai aur default dark-mode AI videos se channel ko turant alag banata hai.
+
+---
+
+### Problem 3 — Synthetic Blue/Dark Map Plates & Black Pin Boxes (+ Delhi `arcFrom` Bug)
+
+#### 1. Problem kya hai?
+- `drawContinuousMapShot()` (`scripts/doc_engine.js:1912–1957`) abhi hardcoded **`opts.plate || "slate"`** (blue grid background!), **`landFill: "#203647"`**, aur **`drawCityPin(..., { bg: "rgba(12,16,22,0.82)" })`** (black floating label boxes!) use karta hai.
+- Jabki **`drawWorldMap()` mein already `paperMode: true` (4 hits)** aur **`drawCityPin()` mein already `bg: null` (bare text + feathered shadow)** mojood hain!
+- **Real coordinate bug (`india-china-v3` `chk_map_chn.jpg`):** `NEW DELHI` stop pe India ka centroid (`78.9, 22.8`) diya gaya aur `arcFrom` pe actual Delhi (`77.2, 28.6`) — isliye yellow flight arc `NEW DELHI` dot ke exact center se nahi, Rajasthan/Punjab side se nikla tha!
+
+#### 2. Iske wajah se dikkat kya aa rahi hai?
+- Map shots documentary *atlas* ke bajay **PowerPoint slide / stock infographic** lagte hain.
+- Har city label ke peeche black box aane se clean borders aur coastlines dhak jaate hain.
+- Galat `arcFrom` coordinate ek sharp viewer/editor ke samne sloppiness pakda deta hai.
+
+#### 3. Isko kaise solve karna hai?
+- `drawContinuousMapShot()` ka default **`theme: "parchment"`** set karo (`paperMode: true`, warm beige land `#E8DEC8`, soft grey-blue ocean `#CBD8DF`, thin ink borders, **`DataMeet India` composite silhouette ALWAYS ON TOP**), saath optional `"editorial_dark"` matte atlas mode (no blue grid lines!).
+- Pin labels default **`bg: null`** (bare crisp uppercase ink text + subtle hairline leader line — NO floating black boxes!).
+- `arcFrom` validation rule: agar stop pe `label === "NEW DELHI"`, exact city coords `[77.2, 28.6]` use karo (geographic centroid kabhi city pin ke liye mat pass karo — centroid sirf country label ke liye hota hai!).
+
+#### 4. Aise hi kyun solve karna hai?
+- *Johnny Harris / Vox / RealLifeLore* ke iconic maps hamesha tactile paper atlas ya matte low-noise geography hote hain — kabhi glowing blue dashboard grids nahi.
+- Code mein `paperMode` aur `bg: null` already built hain, isliye zero extra library/bloat ke saath sirf defaults aur styling clean karni hai.
+
+---
+
+### Problem 4 — Unbroken Wall of Audio (`0:00–60:00`): Sentence Cuts, Breathing Pauses & BGM Swell Missing
+
+#### 1. Problem kya hai?
+- Abhi pipeline `input/narration.wav` ko `0:00` se end tak ek **unbroken continuous wall** ki tarah rakhta hai.
+- Koi built-in tool (`scripts/pace_voice.py`) nahi hai jo original audio chhuye bina strategic pauses/breathing gaps add kare aur `words.json` / `captions.js` / `timeline` timestamps auto-shift kare.
+- `mix_real_audio.py` mein voice ke neeche BGM kaafi flat duck rehta hai — `0.8s+` gaps mein natural `+4 to +6 dB` emotional swell ka explicit tuning nahi hai.
+- *(Note: Purane chat mein bataya gaya `sfx.at` bug `v4_Ayush` `965e573` mein **already fix** ho chuka hai — valid key `"t"` hai aur `"at"` par ab hard-error aata hai.)*
+
+#### 2. Iske wajah se dikkat kya aa rahi hai?
+- Jab bada number (`5.0× GAP`), shock stat (`80 government agencies`), ya chapter switch (`1978 & 1991`) aata hai, to narrator bina saans liye agli line pe chala jaata hai.
+- SFX aur BGM ko bajne ki jagah nahi milti — voice-safe ducking saare impacts/risers/swells ko daba deti hai.
+- Continuous uninterrupted narration se audience fatigue badhta hai aur Dhruv Rathee / Nitish Rajput jaisa cinematic dramatic tension feel nahi hota.
+
+#### 3. Isko kaise solve karna hai?
+Ek chhota non-destructive script **`scripts/pace_voice.py`** banao:
+- **Preserve Raw:** Original `input/narration.wav` ko `input/narration_raw.wav` mein intact rakho (kabhi overwrite/destroy mat karo).
+- **Simple `pauses.json` schema (max 3–5 strategic pauses per 60s!):**
+  ```json
+  [
+    { "after_sec": 24.46, "gap": 1.3, "sfx": "riser_1", "reason": "1978 & 1991 turning point" },
+    { "after_sec": 49.70, "gap": 0.9, "sfx": "stamp_thud", "reason": "puzzle reveal" },
+    { "after_sec": 55.90, "gap": 1.1, "dropout": true, "reason": "final question silence" }
+  ]
+  ```
+- **Cut-Quality Rules (Zero Robotic Pop!):**
+  1. Nearest quiet valley (`RMS` dip) snap karo — word ke beech mein kabhi mat kaato.
+  2. Har slice edge pe **`15–25ms` micro-crossfade** lagao.
+  3. Gap ke andar **kabhi pure `0.000` digital silence mat daalo** — continuous subtle **`-38 to -42 dB` room tone** bed chalta rahe!
+- **Auto Timestamp Sync:** `voice_paced.wav` generate hone ke saath `words.json`, `captions.js`, aur optional `bgm_map.json` `dropouts[]` ke timestamps exact cumulative offset se shift karo, aur `editorial.json` mein `"pacing_applied"` + new `audio_sha256` record karo.
+- **Pipeline Order (Critical!):** `prepare` → `words.json` review → **`pace_voice.py`** → *phir* `timeline_chXX.json` & `chapters/*.js` likho!
+- **BGM Swell (`mix_real_audio.py`):** Release curve tune karo taaki `0.8s+` voice gaps mein music smoothly **`+4 to +6 dB` breathe/swell** kare aur voice wapas aate hi clean duck ho jaye.
+
+#### 4. Aise hi kyun solve karna hai?
+- **3 production traps se bachne ke liye:**
+  1. Har sentence ke baad gap = robotic laggy podcast; sirf **3–5 turning-point/shock pauses per minute** natural drama dete hain.
+  2. Pure digital silence = headphones pe *"mic mute ho gaya"* pop; room tone + crossfade invisible cinema feel deta hai.
+  3. Authoring se pehle clock shift karne se `research`, `captions`, `visual`, aur `sound` saare V2 gates **ek hi exact timeline** pe lock rehte hain (baad mein shift karoge to `audio_sha256` aur shots break ho jayenge!).
+
+---
+
+### Problem 5 — Inconsistent Topic Visual Rules (Lock the 6-Style Unified Channel System)
+
+#### 1. Problem kya hai?
+- Naye users/AI ko har video pe confusion hota hai: *"aaj India–China history hai, kal AI/Nvidia/UPI ya court scam hoga — to look kya rakhein?"*
+- Abhi `doc_engine.js` mein acche editorial helpers ke saath purane gimmicky/box-UI helpers bhi mix hain, jisse AI kabhi-kabhi inconsistent flashy/template look bana deta hai.
+
+#### 2. Iske wajah se dikkat kya aa rahi hai?
+- Har video mein alag-alag look aane se subscriber home feed pe channel ko `0.5s` mein pehchan nahi paata.
+- Ya phir AI laziness se poora video 100% still photos (`6.7%` video in our `india-china-v3` run!) ya `>45%` generic stock reel bana deta hai.
+
+#### 3. Isko kaise solve karna hai?
+**80% Fixed Channel DNA** (fonts `Oswald`/`Inter`/`JetBrains Mono`/`Noto Sans Devanagari`, warm ivory/matte dark base, clean hairline margin grid, subtitle bar, subtle paper texture) + **20% Topic Swap (1 Accent Color + Media Mix)** ko **sirf ye 6 Visual Styles** pe lock karo:
+
+| # | Visual Style | Benchmark Channels | Kab Use Karo |
+| :-: | :--- | :--- | :--- |
+| 1 | **Full-Bleed Moving B-Roll (`1080p/4K`)** | Bloomberg Originals, DW, ColdFusion, WSJ | Modern action — factories, cities, servers, ports, crowds, drones (max 1 crisp bare line!) |
+| 2 | **Flat Editorial Charts (Print Style)** | The Economist, Vox, FT, PolyMatter | GDP, inflation, market share, growth curves — flat 2D bars/lines, hairline grid, curve pins |
+| 3 | **Style 4 Proof Dossier & Macro Quote** | Nitish Rajput, Dhruv Rathee, WSJ, Vox | Laws, reports, Wikipedia, PIB/RBI/Court PDFs — no browser box, macro zoom + gold highlight + corner source |
+| 4 | **Archival Photo Print / 2.5D Ken Burns** | Johnny Harris, MagnatesMedia, Vox | History, leaders, wars, biographies — crisp B&W photo, Jev `subjectBox` crop, slow push-in |
+| 5 | **Parchment Paper Atlas Map (`paperMode: true`)** | Johnny Harris, Vox, RealLifeLore | Geopolitics, borders, trade routes, oil, migration — warm beige land, soft ocean, `DataMeet India` ON TOP |
+| 6 | **Minimal Title / Breathing Card** | Bloomberg, ColdFusion, Vox, LEMMiNO | Chapter openers, shocking single stat (`5.0×`), silence pause — cream or matte dark `#121417` + bare typography |
+
+**Topic Cheat Sheet (Soft Targets — Hard Block Nahi!):**
+
+| Video Topic | Light : Dark | Topic Accent | Target Mix |
+| :--- | :---: | :--- | :--- |
+| History / War / Biography | `75% : 25%` | Vermilion + Ochre | Photos `35%` · Dossier `25%` · Parchment Map `20%` · Flat Charts `10%` · B-Roll/Reels `10–20%` |
+| Modern Tech / AI / Business | `60% : 40%` | Deep Teal + Amber | Moving B-Roll `30–40%` · Flat Charts `25%` · Proof/News `20%` · Leader/Product `15%` |
+| Scams / Finance / Policy | `75% : 25%` | Crimson + Ink | PDF/Proof Clippings `35%` · Flat Charts `30%` · Moving B-Roll `20%` · Quiet Title Cards `15%` |
+| Geopolitics / Trade / Energy | `80% : 20%` | Terracotta + Ocean Teal | Parchment Maps `35%` · Port/Ship B-Roll `25–30%` · Flat Charts `20%` · Proof Headlines `15%` |
+
+#### 4. Aise hi kyun solve karna hai?
+- **Brand recognition:** Top 10 doc channels kabhi fonts, grid, aur margins nahi badalte — sirf 1 accent + media mix swap karte hain.
+- **No forced garbage clips:** History/legal topics pe `video >= 30%` hard-block karne se AI irrelevant stock clips thoos deta hai — soft target (`check_pacing.py` `WARN` already added on `v4_Ayush`!) quality protect karta hai.
+
+---
+
+### Problem 6 — Already-Fixed v3 Items (Confusion Bachao — Dubara Mat Chhedna!)
+
+Purani chat ek older `v3` copy pe thi. Ye items current **`v4_Ayush` (`fe9a3bb`)** mein **already fixed & verified** hain:
+- ✅ `kind: "video"` moving `.mp4` end-to-end inside `candidate.mp4` (`render_native.mjs` + `qa_project.mjs` + `screen_probe.mjs` + `quality.py`, commit `965e573`).
+- ✅ `drawDeclassifiedDoc()` `__studioTrace("proof", img)` inside active highlight loop (`965e573`).
+- ✅ Wikimedia doubled `"Unknown author Unknown author"` PD regex fix (`965e573`).
+- ✅ Unknown SFX key `"at"` hard-block (valid schema key `"t"` hai, `965e573`).
+- ✅ `whoosh_2.mp3` mono-phase fix (`corr=1.0000`) + `verify.py` detailed error rows (`965e573`).
+- ✅ `jev_gate.py` `768px` photo screening + blind `english_gloss`, HTTP `429` backoff, drift-safe screenshot check, `--reuse-render`, Whisper `small` auto-upgrade, `$18.73T` regex, `smoke_test_e2e.py` `8/8 PASS`, Devanagari parity `0.92/255`, `screen_probe.mjs` `clearRect` bugfix (`cea3265`).
+- ✅ `pipeline.py finalize` safe cleanup + soft B-roll targets + anti-AI checklist (`fe9a3bb`).
+
+### v4_Ayush Execution Order (Recommended)
+1. **Step A (Visual Proof First):** 3 crisp `1920×1080` preview frames render karo — (1) *Style 4* Light Split Dossier, (2) Zero-Box Dark *LEMMiNO* Title, (3) Parchment `paperMode` Map + Flat *Economist* Chart w/ turning-point pins — user approve kare tab code lock ho!
+2. **Step B (`doc_engine.js` Zero-Box Cinema Kit):** Problems 1, 2, 3, 5 implement karo (`drawEditorialProof`, `drawSplitDossier`, `drawBareTitle`, `drawMinimalLowerThird`, `drawFlatBarChart`, `drawCornerCitation`, `drawContinuousMapShot` `paperMode` + `bg: null` defaults, chart pins, legacy box-UI deprecate in `visual-dna.md` / `pack_worker_brief.py`).
+3. **Step C (`scripts/pace_voice.py` + BGM Swell):** Problem 4 implement karo (crossfades, room-tone bed, `pauses.json`, timestamp shifting, `mix_real_audio.py` natural swell) + full 60s **Before vs After** re-render!
+
+---
+
+## 2. Historical v3 Baseline (60-Second India vs China Test Run se Mile Exact Facts)
 
 `projects/india-china-hook` (60.0s, 19 shots, run `df9ffe14a6d64b2c88235dea95ae3b7a`) ne **`13/13` automated gates PASS** kiye (`-14.0 LUFS`, `-1.7 dBTP`, `83.9%` sourced media, `0` readcheck warnings), **lekin** real production quality aur speed mein ye **concrete issues** saamne aaye:
 
@@ -47,7 +248,7 @@
 
 ---
 
-## 2. Final Master Source Stack (Poore Channel ke Liye Selected)
+## 3. Final Master Source Stack (Poore Channel ke Liye Selected)
 
 | Category | Tier 1 (Primary) | Tier 2 (Fallback) | Tier 3 (Deep Fallback) |
 | :--- | :--- | :--- | :--- |
@@ -62,7 +263,7 @@
 
 ---
 
-## 3. Detailed Changes (Har Change ke 4 Exact Points)
+## 4. Detailed Changes (v3 — Completed, Har Change ke 4 Exact Points)
 
 ---
 
@@ -388,7 +589,7 @@ Naya script **`scripts/fetch_data.py`** banao:
 
 ---
 
-## 4. Recommended Phase-by-Phase Execution Roadmap
+## 5. Recommended Phase-by-Phase Execution Roadmap
 
 | Phase | Kya Build Hoga | API Keys Needed | Direct Impact |
 | :--- | :--- | :--- | :--- |
@@ -401,7 +602,7 @@ Naya script **`scripts/fetch_data.py`** banao:
 
 ---
 
-## 5. `.env` Key Summary (Ek Baar 10-Min Setup — Channel Lifetime Sorted)
+## 6. `.env` Key Summary (Ek Baar 10-Min Setup — Channel Lifetime Sorted)
 
 > **Never commit `.env` or paste keys into chat/git!** Store in `Editorial-doc-studio/.env` (already `.gitignore`d).
 
@@ -415,7 +616,7 @@ Naya script **`scripts/fetch_data.py`** banao:
 
 ---
 
-## 6. Verification & Definition of Done (Har Phase ke Liye)
+## 7. Verification & Definition of Done (Har Phase ke Liye)
 
 Har phase tabhi `DONE` maana jayega jab:
 1. `python scripts/doctor.py` → **`0 fail | 0 warn`**

@@ -770,3 +770,19 @@
 - **Verified & DO NOT:**
   - Verified `py_compile scripts/check_pacing.py` + `0%` / `100%` / `25%` advisory logic checks; branched cleanly onto `v4_Ayush` (`main` and `v3` left untouched).
   - **DO NOT** convert soft B-roll targets into hard blocks (breaks authentic history/legal films when no real footage exists).
+
+
+---
+
+## 42. `plan.md` v4_Ayush Top-Priority Cinema & Audio Problems + Default Push Branch Rule
+
+- **Problem kya aa rhi thi:**
+  - `plan.md` mein abhi sirf completed `v3` changes listed the; naye root-cause filmmaking issues (Box-UI/dashboard look, low-value Wikipedia browser box, blue/dark map plates + Delhi `arcFrom` bug, unbroken audio wall lacking `pace_voice.py` cuts/BGM swell, aur 6-style topic visual rules) starting mein documented nahi the.
+  - Future sessions ke liye explicit default git branch rule bhi likha nahi tha.
+- **Kya kiya:**
+  - **`plan.md`:** Added **`## 1. v4_Ayush Top-Priority Problems`** (Problems `1–6` right at the top in exact 4-point structure, verified against `v4_Ayush` `doc_engine.js` line numbers); renumbered old `v3` sections cleanly (`## 2`..`## 7`); added mandatory **Git Branch Rule** right at top (`push strictly to v4_Ayush` until user specifies a new version — never touch `main` or `v3`).
+- **Kyun kiya:**
+  - Gives every future AI/developer immediate priority context (what actually pushes videos from `7/10` to `9/10` without redoing already-fixed `v3` work) and prevents accidental pushes to `main` or `v3`.
+- **Verified & DO NOT:**
+  - Verified sequential section order (`## 0`..`## 7`) and pushed straight to `origin/v4_Ayush` (`main` untouched at `f422815`, `v3` untouched at `cea3265`).
+  - **DO NOT** push to `main` or `v3` unless explicitly instructed by the user.
