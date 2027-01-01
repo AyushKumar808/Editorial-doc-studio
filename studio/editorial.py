@@ -404,6 +404,8 @@ def coverage(p, shots, media, metrics):
             require("screenshot" in kinds, "Screenshot shot lacks captured page")
         if s["kind"] in ("photo", "split_photo"):
             require("photo" in kinds, "Photo label requires photographic provenance")
+        if s["kind"] == "video":
+            require("video" in kinds, "Video shot requires verified video provenance")
         stats[s["chapter"]] = stats.get(s["chapter"], 0) + sourced
     metrics.update(real_fraction=real / dur, ai_fraction=ai / dur, proof_pages=len(pages))
     require(

@@ -132,7 +132,14 @@
       "id": "impact_1",
       "file": "library/sfx/impact_1.mp3",
       "family": "impact",
-      "mood": ["tension", "reveal", "proof", "bureaucracy", "data", "neutral"],
+      "mood": [
+        "tension",
+        "reveal",
+        "proof",
+        "bureaucracy",
+        "data",
+        "neutral"
+      ],
       "avoid_moods": [],
       "duration_sec": 4.06,
       "kb": 113.2,
@@ -148,14 +155,24 @@
       "what_it_is": "Punchy deep cinematic thud / mid-heavy impact hit.",
       "when_to_use": "Headline slams, stamp drops (PENDING / 80 APPROVALS), key number pops, year reveals.",
       "license": "Mixkit Sound Effects Free License",
-      "source_url": "https://mixkit.co/license/#sfxFree"
+      "source_url": "https://mixkit.co/license/#sfxFree",
+      "notes": "Heavy sub-bass (79-87% energy <140 Hz). Add highpass: 240-280 or use stamp_thud/wood_knocks over bass-heavy BGM; steep highpass on impact_2 can shift verify.py peak."
     },
     {
       "id": "impact_2",
       "file": "library/sfx/impact_2.mp3",
       "family": "impact",
-      "mood": ["somber", "tension", "reveal", "history", "crisis"],
-      "avoid_moods": ["upbeat", "comedy"],
+      "mood": [
+        "somber",
+        "tension",
+        "reveal",
+        "history",
+        "crisis"
+      ],
+      "avoid_moods": [
+        "upbeat",
+        "comedy"
+      ],
       "duration_sec": 7.93,
       "kb": 220.2,
       "tags": [
@@ -170,14 +187,24 @@
       "what_it_is": "Deep resonant trailer boom with dramatic tail.",
       "when_to_use": "Opening frame 0.00s, chapter titles, major tragedy/crisis reveals, closing thesis drop.",
       "license": "Mixkit Sound Effects Free License",
-      "source_url": "https://mixkit.co/license/#sfxFree"
+      "source_url": "https://mixkit.co/license/#sfxFree",
+      "notes": "Heavy sub-bass (79-87% energy <140 Hz). Add highpass: 240-280 or use stamp_thud/wood_knocks over bass-heavy BGM; steep highpass on impact_2 can shift verify.py peak."
     },
     {
       "id": "impact_3",
       "file": "library/sfx/impact_3.mp3",
       "family": "stamp",
-      "mood": ["bureaucracy", "verdict", "proof", "tension", "reveal"],
-      "avoid_moods": ["peaceful", "reflection"],
+      "mood": [
+        "bureaucracy",
+        "verdict",
+        "proof",
+        "tension",
+        "reveal"
+      ],
+      "avoid_moods": [
+        "peaceful",
+        "reflection"
+      ],
       "duration_sec": 4.87,
       "kb": 150.8,
       "tags": [
@@ -191,13 +218,20 @@
       "what_it_is": "Hard crisp verdict slam / rubber-stamp thump.",
       "when_to_use": "Hard stamp hits (CLOSED, NOT THE SAME START, NEAR DEFAULT, PROOF., 5.6x GAP).",
       "license": "Mixkit Sound Effects Free License",
-      "source_url": "https://mixkit.co/license/#sfxFree"
+      "source_url": "https://mixkit.co/license/#sfxFree",
+      "notes": "Heavy sub-bass (79-87% energy <140 Hz). Add highpass: 240-280 or use stamp_thud/wood_knocks over bass-heavy BGM; steep highpass on impact_2 can shift verify.py peak."
     },
     {
       "id": "whoosh_1",
       "file": "library/sfx/whoosh_1.mp3",
       "family": "transition",
-      "mood": ["transition", "neutral", "tension", "reveal", "data"],
+      "mood": [
+        "transition",
+        "neutral",
+        "tension",
+        "reveal",
+        "data"
+      ],
       "avoid_moods": [],
       "duration_sec": 2.32,
       "kb": 70.0,
@@ -218,8 +252,17 @@
       "id": "whoosh_2",
       "file": "library/sfx/whoosh_2.mp3",
       "family": "transition",
-      "mood": ["transition", "fast", "data", "neutral"],
-      "avoid_moods": ["famine", "mourning", "casualties"],
+      "mood": [
+        "transition",
+        "fast",
+        "data",
+        "neutral"
+      ],
+      "avoid_moods": [
+        "famine",
+        "mourning",
+        "casualties"
+      ],
       "duration_sec": 1.33,
       "kb": 43.5,
       "tags": [
@@ -233,14 +276,23 @@
       "what_it_is": "Tight snappy fast-cut whip whoosh.",
       "when_to_use": "Quick 1.5–2.5s hook cuts, split-screen entries, side-by-side flips.",
       "license": "Mixkit Sound Effects Free License",
-      "source_url": "https://mixkit.co/license/#sfxFree"
+      "source_url": "https://mixkit.co/license/#sfxFree",
+      "notes": "Mono-fixed from opposite-phase stereo (L-channel mono, corr=1.0) so it never cancels on phone speakers."
     },
     {
       "id": "whoosh_3",
       "file": "library/sfx/whoosh_3.mp3",
       "family": "transition",
-      "mood": ["transition", "map", "neutral", "data"],
-      "avoid_moods": ["famine", "mourning"],
+      "mood": [
+        "transition",
+        "map",
+        "neutral",
+        "data"
+      ],
+      "avoid_moods": [
+        "famine",
+        "mourning"
+      ],
       "duration_sec": 1.1,
       "kb": 36.1,
       "tags": [
@@ -260,8 +312,18 @@
       "id": "swoosh_1",
       "file": "library/sfx/swoosh_1.mp3",
       "family": "transition",
-      "mood": ["data", "transition", "neutral"],
-      "avoid_moods": ["tragedy", "famine", "mourning", "partition", "casualties"],
+      "mood": [
+        "data",
+        "transition",
+        "neutral"
+      ],
+      "avoid_moods": [
+        "tragedy",
+        "famine",
+        "mourning",
+        "partition",
+        "casualties"
+      ],
       "duration_sec": 0.78,
       "kb": 26.6,
       "tags": [
@@ -281,7 +343,13 @@
       "id": "paper_1",
       "file": "library/sfx/paper_1.mp3",
       "family": "paper",
-      "mood": ["archive", "proof", "bureaucracy", "history", "neutral"],
+      "mood": [
+        "archive",
+        "proof",
+        "bureaucracy",
+        "history",
+        "neutral"
+      ],
       "avoid_moods": [],
       "duration_sec": 1.09,
       "kb": 36.3,
@@ -302,8 +370,15 @@
       "id": "paper_2",
       "file": "library/sfx/paper_2.mp3",
       "family": "paper",
-      "mood": ["archive", "transition", "reveal", "history"],
-      "avoid_moods": ["mourning"],
+      "mood": [
+        "archive",
+        "transition",
+        "reveal",
+        "history"
+      ],
+      "avoid_moods": [
+        "mourning"
+      ],
       "duration_sec": 0.45,
       "kb": 17.6,
       "tags": [
@@ -323,7 +398,12 @@
       "id": "shutter_1",
       "file": "library/sfx/shutter_1.mp3",
       "family": "camera",
-      "mood": ["archive", "proof", "history", "neutral"],
+      "mood": [
+        "archive",
+        "proof",
+        "history",
+        "neutral"
+      ],
       "avoid_moods": [],
       "duration_sec": 0.63,
       "kb": 17.9,
@@ -344,8 +424,15 @@
       "id": "shutter_2",
       "file": "library/sfx/shutter_2.mp3",
       "family": "camera",
-      "mood": ["proof", "data", "archive", "neutral"],
-      "avoid_moods": ["mourning"],
+      "mood": [
+        "proof",
+        "data",
+        "archive",
+        "neutral"
+      ],
+      "avoid_moods": [
+        "mourning"
+      ],
       "duration_sec": 0.35,
       "kb": 14.1,
       "tags": [
@@ -365,8 +452,15 @@
       "id": "riser_1",
       "file": "library/sfx/riser_1.mp3",
       "family": "riser",
-      "mood": ["tension", "reveal", "crisis"],
-      "avoid_moods": ["mourning", "reflection"],
+      "mood": [
+        "tension",
+        "reveal",
+        "crisis"
+      ],
+      "avoid_moods": [
+        "mourning",
+        "reflection"
+      ],
       "duration_sec": 2.57,
       "kb": 80.9,
       "tags": [
@@ -386,7 +480,12 @@
       "id": "marker_1",
       "file": "library/sfx/marker_1.mp3",
       "family": "annotation",
-      "mood": ["proof", "data", "archive", "neutral"],
+      "mood": [
+        "proof",
+        "data",
+        "archive",
+        "neutral"
+      ],
       "avoid_moods": [],
       "duration_sec": 1.87,
       "kb": 47.9,
@@ -407,8 +506,20 @@
       "id": "coin_1",
       "file": "library/sfx/coin_1.mp3",
       "family": "money",
-      "mood": ["economy", "data", "wealth", "reveal"],
-      "avoid_moods": ["tragedy", "famine", "partition", "casualties", "mourning", "disaster"],
+      "mood": [
+        "economy",
+        "data",
+        "wealth",
+        "reveal"
+      ],
+      "avoid_moods": [
+        "tragedy",
+        "famine",
+        "partition",
+        "casualties",
+        "mourning",
+        "disaster"
+      ],
       "duration_sec": 1.02,
       "kb": 33.8,
       "tags": [
@@ -429,7 +540,13 @@
       "id": "clock_1",
       "file": "library/sfx/clock_1.mp3",
       "family": "time",
-      "mood": ["tension", "bureaucracy", "crisis", "waiting", "history"],
+      "mood": [
+        "tension",
+        "bureaucracy",
+        "crisis",
+        "waiting",
+        "history"
+      ],
       "avoid_moods": [],
       "duration_sec": 23.01,
       "kb": 548.5,
@@ -451,7 +568,13 @@
       "id": "typewriter_1",
       "file": "library/sfx/typewriter_1.mp3",
       "family": "archive",
-      "mood": ["archive", "history", "proof", "bureaucracy", "neutral"],
+      "mood": [
+        "archive",
+        "history",
+        "proof",
+        "bureaucracy",
+        "neutral"
+      ],
       "avoid_moods": [],
       "duration_sec": 26.31,
       "kb": 887.0,
@@ -473,8 +596,18 @@
       "id": "amb_city_distant",
       "file": "library/sfx/amb_city_distant.mp3",
       "family": "ambience",
-      "mood": ["ambience", "urban", "night", "modern", "neutral"],
-      "avoid_moods": ["ancient", "forest", "wilderness"],
+      "mood": [
+        "ambience",
+        "urban",
+        "night",
+        "modern",
+        "neutral"
+      ],
+      "avoid_moods": [
+        "ancient",
+        "forest",
+        "wilderness"
+      ],
       "title": "NightCity-1.wav",
       "artist": "Dr. Macak",
       "duration_sec": 167.59,
@@ -504,7 +637,13 @@
       "id": "pencil_scribble",
       "file": "library/sfx/pencil_scribble.mp3",
       "family": "annotation",
-      "mood": ["archive", "map", "proof", "data", "neutral"],
+      "mood": [
+        "archive",
+        "map",
+        "proof",
+        "data",
+        "neutral"
+      ],
       "avoid_moods": [],
       "title": "Pencil scribbling",
       "artist": "indigosierra",
@@ -531,7 +670,13 @@
       "id": "wood_knocks",
       "file": "library/sfx/wood_knocks.mp3",
       "family": "foley",
-      "mood": ["archive", "history", "reveal", "bureaucracy", "neutral"],
+      "mood": [
+        "archive",
+        "history",
+        "reveal",
+        "bureaucracy",
+        "neutral"
+      ],
       "avoid_moods": [],
       "title": "Wood knocks",
       "artist": "RutgerMuller",
@@ -558,8 +703,17 @@
       "id": "mechanism",
       "file": "library/sfx/mechanism.mp3",
       "family": "foley",
-      "mood": ["bureaucracy", "data", "history", "tension", "neutral"],
-      "avoid_moods": ["mourning", "reflection"],
+      "mood": [
+        "bureaucracy",
+        "data",
+        "history",
+        "tension",
+        "neutral"
+      ],
+      "avoid_moods": [
+        "mourning",
+        "reflection"
+      ],
       "title": "MECH009",
       "artist": "mitchelk",
       "duration_sec": 1.0,
@@ -585,8 +739,16 @@
       "id": "stamp_thud",
       "file": "library/sfx/stamp_thud.mp3",
       "family": "stamp",
-      "mood": ["bureaucracy", "verdict", "proof", "archive", "history"],
-      "avoid_moods": ["mourning"],
+      "mood": [
+        "bureaucracy",
+        "verdict",
+        "proof",
+        "archive",
+        "history"
+      ],
+      "avoid_moods": [
+        "mourning"
+      ],
       "title": "es-stamp.wav",
       "artist": "eddies2000",
       "duration_sec": 5.23,
@@ -614,8 +776,16 @@
       "id": "folder_drop",
       "file": "library/sfx/folder_drop.mp3",
       "family": "foley",
-      "mood": ["bureaucracy", "proof", "archive", "tension", "verdict"],
-      "avoid_moods": ["peaceful"],
+      "mood": [
+        "bureaucracy",
+        "proof",
+        "archive",
+        "tension",
+        "verdict"
+      ],
+      "avoid_moods": [
+        "peaceful"
+      ],
       "title": "HeavyObjectsFalling.wav",
       "artist": "wilhellboy",
       "duration_sec": 0.77,
@@ -644,7 +814,13 @@
       "id": "amb_room_tone",
       "file": "library/sfx/amb_room_tone.mp3",
       "family": "ambience",
-      "mood": ["ambience", "somber", "archive", "tension", "neutral"],
+      "mood": [
+        "ambience",
+        "somber",
+        "archive",
+        "tension",
+        "neutral"
+      ],
       "avoid_moods": [],
       "title": "Quiet room tone captured from a small sized kitchen",
       "artist": "jmbphilmes",
@@ -675,8 +851,18 @@
       "id": "amb_wind_low",
       "file": "library/sfx/amb_wind_low.mp3",
       "family": "ambience",
-      "mood": ["ambience", "somber", "history", "calm", "nature", "neutral"],
-      "avoid_moods": ["fast", "industrial"],
+      "mood": [
+        "ambience",
+        "somber",
+        "history",
+        "calm",
+        "nature",
+        "neutral"
+      ],
+      "avoid_moods": [
+        "fast",
+        "industrial"
+      ],
       "title": "Countryside",
       "artist": "brunoboselli",
       "duration_sec": 58.0,

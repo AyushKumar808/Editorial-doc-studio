@@ -229,9 +229,28 @@ try {
   const dur = await page.evaluate(() => window.DUR || (window.EXPLAINER_META && window.EXPLAINER_META.duration) || 12);
   const { samples, shotCount, cutTimes } = buildSamples({ timesArg, fromTlPath, count, dur, sampleMode });
   const evidence = [];
-  const registry = args.includes("--evidence")
-    ? await page.evaluate(async () => (await import("./assets_registry.js")).ASSET_FILES)
+  const projDir = path.dirname(path.resolve(target));
+  const assetsMod = args.includes("--evidence")
+    ? await page.evaluate(async () => {
+        const m = await import("./assets_registry.js");
+        return { files: m.ASSET_FILES || {}, videos: m.VIDEO_ASSETS || {} };
+      })
     : null;
+  const registry = assetsMod ? assetsMod.files : null;
+  const videoAssets = assetsMod ? assetsMod.videos : {};
+  const tlShots = (fromTlPath && fs.existsSync(path.resolve(fromTlPath)))
+    ? (JSON.parse(fs.readFileSync(path.resolve(fromTlPath), "utf-8")).shots || [])
+    : [];
+  const videoMeta = {};
+  for (const [vidId, relPath] of Object.entries(videoAssets)) {
+    const absVid = path.resolve(projDir, String(relPath).replace(/^\.\//, ""));
+    if (!fs.existsSync(absVid)) continue;
+    const durStr = execFileSync("ffprobe", [
+      "-v", "error", "-show_entries", "format=duration",
+      "-of", "default=noprint_wrappers=1:nokey=1", absVid,
+    ], { encoding: "utf-8" }).trim();
+    videoMeta[vidId] = { absPath: absVid, dur: Math.max(0.05, Number(durStr) || 1.0) };
+  }
   const hasReadcheck = await page.evaluate(() => typeof window.__EXPLAINER_READCHECK__ === "function");
 
   fs.mkdirSync(framesDir, { recursive: true });
@@ -243,8 +262,40 @@ try {
 
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i];
+    const probeTime = Math.round(s.t * 24) / 24;
+    const videoUrls = {};
+    if (Object.keys(videoMeta).length) {
+      const covering = tlShots.filter((sh) => Number(sh.t) <= probeTime && probeTime < Number(sh.end));
+      const activeIds = new Set();
+      for (const sh of covering) {
+        for (const mid of (sh.media_ids || [])) {
+          if (videoMeta[mid]) activeIds.add(mid);
+        }
+      }
+      for (const vidId of activeIds) {
+        const sh = covering.find((x) => (x.media_ids || []).includes(vidId));
+        const vm = videoMeta[vidId];
+        const rawOff = Math.max(0, probeTime - Number(sh.t));
+        const localT = Math.min(Math.max(0, vm.dur - 0.05), rawOff >= vm.dur ? (rawOff % vm.dur) : rawOff);
+        const jpegBuf = execFileSync("ffmpeg", [
+          "-v", "error", "-i", vm.absPath, "-ss", localT.toFixed(4),
+          "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-",
+        ], { maxBuffer: 16 * 1024 * 1024 });
+        videoUrls[vidId] = `data:image/jpeg;base64,${jpegBuf.toString("base64")}`;
+      }
+      await page.evaluate(async (urls) => {
+        const store = {};
+        for (const [id, dataUrl] of Object.entries(urls)) {
+          const im = new Image();
+          im.src = dataUrl;
+          await im.decode();
+          store[id] = im;
+        }
+        window.__STUDIO_VIDEO_FRAMES__ = store;
+      }, videoUrls);
+    }
     if (registry) {
-      evidence.push(await page.evaluate(screenProbe, { time: Math.round(s.t*24)/24, files:registry }));
+      evidence.push(await page.evaluate(screenProbe, { time: probeTime, files: registry, videoUrls }));
     }
     const evalRes = await page.evaluate((tt) => {
       const rc = typeof window.__EXPLAINER_READCHECK__ === "function"

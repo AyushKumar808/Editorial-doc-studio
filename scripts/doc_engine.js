@@ -1789,11 +1789,18 @@ export function drawCutoutParallax(ctx, stage, bgImg, cutoutImg, opts = {}) {
 // Deterministic frame-sequence video drawer for short 2-4s Polaroid / split-screen clips
 // (pre-extracted via `fetch_licensed_video.py --extract-frames` into assets/_frames/<id>/0001.jpg).
 export function drawVideoCover(ctx, frames, t, shotStart, x, y, w, h, opts = {}) {
-  if (!Array.isArray(frames) || frames.length === 0) return null;
-  const fps = opts.fps ?? 24;
-  const rawIdx = Math.max(0, Math.floor((t - shotStart) * fps));
-  const idx = opts.loop ? (rawIdx % frames.length) : clamp(rawIdx, 0, frames.length - 1);
-  const img = frames[idx];
+  let img = null;
+  if (typeof frames === "string") {
+    img = globalThis.__STUDIO_VIDEO_FRAMES__?.[frames] || null;
+  } else if (Array.isArray(frames)) {
+    if (frames.length === 0) return null;
+    const fps = opts.fps ?? 24;
+    const rawIdx = Math.max(0, Math.floor((t - shotStart) * fps));
+    const idx = opts.loop ? (rawIdx % frames.length) : clamp(rawIdx, 0, frames.length - 1);
+    img = frames[idx];
+  } else {
+    img = frames;
+  }
   if (!img) return null;
   const vintage = !!opts.vintageFrame;
   if (vintage) {
@@ -1996,6 +2003,7 @@ export function drawDeclassifiedDoc(ctx, stage, img, t, start, end, cropRect, hi
   for (const hl of highlights || []) {
     const hp = eo(prog(t, hl.t0 ?? start, hl.t1 ?? (start + 0.8)));
     if (hp <= 0.01) continue;
+    globalThis.__studioTrace?.("proof", img);
     const hx = -cw * 0.5 + (hl.x - sx) * scX;
     const hy = -ch * 0.5 + (hl.y - sy) * scY;
     const hw = hl.w * scX * hp;

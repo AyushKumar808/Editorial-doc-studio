@@ -657,3 +657,32 @@
   - **Live `jev-1.14.0` `audit-plan` (5-shot India–China plan with 2 deliberately bad AI picks):** **`3 AUTO_LOCKED`** (`1979 Deng`, `Delhi→Shenzhen map`, `Shenzhen night traffic`) + **`2 DISPUTED`** caught cleanly (`s01` `$21.55T vs $4.06T`: `moving_video` -> **`data_chart` @ `1.00`, `api_data_chart`, `economy`**; `s02` `80 approvals`: `archival_photo` -> **`proof_screenshot` @ `0.95`, `bureaucracy`**!).
   - **Visual proof `phase5_proof.jpg` (native `@napi-rs/canvas`):** Visually verified all 4 panels (`subjectBox` + 5-tap `withMotionBlur` stamp slam, `drawWhipTransition` mid-pan smear, `drawContinuousMapShot` India→China flight with official India ON TOP after fixing degree-scale default `1100 -> 22`, and `drawDeclassifiedDoc` folder + tape + yellow highlight + peeling redaction bar!).
   - **DO NOT** reveal Main AI's `chosen_type` inside `audit_shot_plan`'s Jev state (breaks blind independence!), and **DO NOT** pass pixel-degree `scale` > 100 to `makeGeoProj` / `drawContinuousMapShot`.
+
+
+---
+
+## 37. P0 Hardening Sprint — End-to-End Moving `.mp4` Video Pipeline, Silent-Bug Guards, `whoosh_2` Mono Fix & Commons/Proof Fixes
+
+- **Problem kya aa rhi thi:**
+  1. Moving B-roll `.mp4` clips (`kind: "video"`) passed `editorial.py`, but could **not** enter `candidate.mp4` through `pipeline.py run`: `build_timeline.py` put `.mp4` inside `ASSET_FILES` (breaking Chrome `loadImages()`), `doc_engine.js` `drawVideoCover()` only accepted an array of frames, `qa_project.mjs`/`screen_probe.mjs` only tracked `HTMLImageElement`, `studio/quality.py` omitted `"video"` from `sampled_real`, and `render_native.mjs` only called Skia `loadImage()` (ignoring `.mp4` in both rendering and `computeProjectHash()`).
+  2. `drawDeclassifiedDoc()` omitted `globalThis.__studioTrace?.("proof", img)` inside the active highlight loop, causing honest proof shots to fail `visual`.
+  3. `fetch_licensed_assets.py` only matched single `"Unknown author"`, blocking valid Commons PD photos with Wikimedia's doubled `"Unknown author Unknown author"` template.
+  4. `build_timeline.py` silently ignored unknown SFX keys (such as `"at"` instead of `"t"`), landing cues on `shot.t` with zero error.
+  5. `timeline_to_cues.py` swallowed `verify.py` diagnostic rows (and treated integer `data["bad"]` as a list).
+  6. `library/sfx/whoosh_2.mp3` had decorrelated/opposite-phase stereo spikes (`corr=0.0089`), flagged by `verify.py` as silent in mono sum; `impact_1/2/3.mp3` carried 79–87% sub-bass (`<140 Hz`) with no catalog warning.
+- **Kya kiya:**
+  - **`scripts/build_timeline.py`:** Separated `.mp4`/`kind == "video"` entries into `export const VIDEO_ASSETS = {...}` in `assets_registry.js`; added `ALLOWED_SFX_KEYS` hard check throwing clear error on unknown keys (explicit hint for `"at"` -> `"t"`).
+  - **`scripts/doc_engine.js`:** Upgraded `drawVideoCover()` to accept a video ID string (`globalThis.__STUDIO_VIDEO_FRAMES__[id]`), single frame image/canvas, or frame array (backwards compatible); placed honest `globalThis.__studioTrace?.("proof", img)` inside `drawDeclassifiedDoc()` highlight loop.
+  - **`scripts/qa_project.mjs` & `scripts/screen_probe.mjs`:** Extracted exact frame-accurate JPEG data URLs via `ffmpeg` for active `VIDEO_ASSETS` at each QA sample `probeTime`, loaded them into `window.__STUDIO_VIDEO_FRAMES__`, and merged `videoUrls` into `screen_probe.mjs`'s `lookup` map so anti-cheat pixel suppression (`>= 6%`) works identically on moving video!
+  - **`scripts/render_native.mjs`:** Added `.mp4` to `computeProjectHash()`, implemented zero-disk streaming FFmpeg rawvideo RGBA pipe (`syncVideoFramesForTime`) into a single reusable offscreen Skia canvas per active video shot (frame-accurate cross-chunk `-ss` seek + `-stream_loop -1` + guaranteed cleanup).
+  - **`studio/quality.py` & `studio/editorial.py`:** Counted `"video"` in `sampled_real` (`("photo", "screenshot", "video")`), required video pixel evidence on `kind == "video"` shots, and required verified video provenance in `coverage()`.
+  - **`scripts/fetch_licensed_assets.py`:** Fixed doubled `"Unknown author Unknown author"` regex strictly when `is_pd` is `True`.
+  - **`scripts/timeline_to_cues.py`:** Printed exact `[VERIFY FAIL]` rows, `[MONO FAIL]` entries, and stderr; fixed integer `data["bad"]` handling.
+  - **`library/sfx/whoosh_2.mp3` & `library/catalog.json`:** Converted `whoosh_2.mp3` to mono-safe L-channel (`corr=1.0000`, zero phone-speaker cancellation) and added `notes` documenting `<140 Hz` sub-bass ratio (`79–87%`) on `impact_1/2/3.mp3` plus `whoosh_2` mono fix.
+- **Kyun kiya:**
+  - Closes every P0 bypass so real 1080p moving B-roll `.mp4` footage runs natively inside `pipeline.py run` (`--renderer native` + Chrome QA probe) with zero temp disk bloat, zero gate weakening, and loud failures instead of silent drift.
+- **Verified & DO NOT:**
+  - Verified: `whoosh_2.mp3` `corr=1.0000`; `build_timeline._compile_sfx_hit({"id":"marker_1","at":3.5})` hard-failed cleanly; `unittest discover -s tests` -> `21/22` pass (only pre-existing `test_protected_publication` missing `openssl`).
+  - **Full End-to-End 13-Gate Live Proof (`projects/india-china-v3`, run `dc31ee9f95ef4df28c15566535186afd`):** Real Pixabay 1080p drone video (`china_port_broll.mp4`, `11.6–15.6s`) passed **13/13 gates (`READY_FOR_REVIEW`)** via `pipeline.py run --workers 4 --renderer native` (`4m 35s`, `45` sampled frames, `warnings=0`, `sampled_real=78.4%`, `1440` decoded frames, `-14.1 LUFS / -2.1 dBTP`, `bellergy (via Pixabay)` credited in `CREDITS.txt`).
+  - **Verified real motion & chunk boundary inside encoded `candidate.mp4`:** `12.0s -> 13.6s` `mean_abs_diff=18.42`, `13.6s -> 14.8s` `12.85`, cross-chunk `14.8s -> 15.1s` (across `15.0s` worker seam) `9.13` (vs jump-to-start `12.0s -> 15.1s = 19.34`); visually inspected `broll_motion_sheet.jpg`, `qa_sheet_1.jpg`, and `verify.jpg`.
+  - **DO NOT** put `.mp4` files inside `ASSET_FILES` (breaks Chrome `loadImages()`; keep them in `VIDEO_ASSETS`), **DO NOT** dump extracted raw frame folders to disk inside `render_native.mjs`, and **DO NOT** ignore unknown keys in `_compile_sfx_hit()`.

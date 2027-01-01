@@ -143,7 +143,7 @@ def fetch_candidates_for_item(item: dict) -> list[dict]:
             continue
         raw_artist = strip_html(meta.get("Artist", {}).get("value", ""))
         is_pd = bool(re.match(r"^(?:public[\s-]*domain(?:\s*mark)?|pd(?:-[a-z0-9-]+)?|cc0(?:\s*1\.0)?|cc-zero)$", lic_reason.strip(), re.I))
-        if (not raw_artist or re.search(r"^(?:unknown(?:\s+author)?|anonymous|none|n/a|unspecified)$", raw_artist, re.I)) and is_pd:
+        if (not raw_artist or re.search(r"^(?:(?:unknown(?:\s+author)?|anonymous|none|n/a|unspecified)\s*)+$", raw_artist, re.I)) and is_pd:
             artist = "Archival Public Domain (photographer uncredited)"
             source_institution = "Wikimedia Commons"
         else:

@@ -52,7 +52,7 @@ function computeProjectHash(projDir, opts) {
       if (isProjRoot && NON_VISUAL_FILES.has(ent.name)) continue;
       const fp = path.join(dir, ent.name);
       if (ent.isDirectory()) walk(fp, baseDir, labelPrefix, false);
-      else if (/\.(html|js|mjs|json|png|jpe?g|webp|ttf|woff2?)$/i.test(ent.name)) {
+      else if (/\.(html|js|mjs|json|png|jpe?g|webp|mp4|ttf|woff2?)$/i.test(ent.name)) {
         hashFile(`${labelPrefix}${path.relative(baseDir, fp)}`, fp);
       }
     }
@@ -260,14 +260,123 @@ async function runSingleChunkWorker(opts) {
   const { CAPTIONS } = await import(pathToFileURL(path.join(projDir, "captions.js")).href);
   const { DURATION, CUT_TIMES, HIT_TIMES, CHAPTERS } = await import(pathToFileURL(path.join(projDir, "timeline_master.js")).href);
   const { CHAPTERS_REGISTRY } = await import(pathToFileURL(path.join(projDir, "chapters_registry.js")).href);
-  const { ASSET_FILES } = await import(pathToFileURL(path.join(projDir, "assets_registry.js")).href);
+  const assetsMod = await import(pathToFileURL(path.join(projDir, "assets_registry.js")).href);
+  const ASSET_FILES = assetsMod.ASSET_FILES || {};
+  const VIDEO_ASSETS = assetsMod.VIDEO_ASSETS || {};
+  const tlJsonPath = path.join(projDir, "timeline_master.json");
+  const tlShots = fs.existsSync(tlJsonPath) ? (JSON.parse(fs.readFileSync(tlJsonPath, "utf-8")).shots || []) : [];
 
-  // Preload all used image assets natively via Skia
+  // Preload all used still image assets natively via Skia
   const IMG = {};
-  for (const [id, relSrc] of Object.entries(ASSET_FILES || {})) {
+  for (const [id, relSrc] of Object.entries(ASSET_FILES)) {
     const cleanRel = String(relSrc).replace(/^\.\//, "");
     const absImg = path.isAbsolute(cleanRel) ? cleanRel : path.resolve(projDir, cleanRel);
     IMG[id] = await loadImage(absImg);
+  }
+
+  // Zero-disk streaming FFmpeg RGBA frame decoder for VIDEO_ASSETS (kind: "video")
+  const videoMeta = {};
+  for (const [id, relSrc] of Object.entries(VIDEO_ASSETS)) {
+    const cleanRel = String(relSrc).replace(/^\.\//, "");
+    const absVid = path.isAbsolute(cleanRel) ? cleanRel : path.resolve(projDir, cleanRel);
+    const probeOut = execFileSync("ffprobe", [
+      "-v", "error", "-select_streams", "v:0",
+      "-show_entries", "stream=width,height:format=duration",
+      "-of", "json", absVid,
+    ], { encoding: "utf-8" });
+    const info = JSON.parse(probeOut);
+    const st0 = info.streams?.[0] || {};
+    const vw = Number(st0.width) || W;
+    const vh = Number(st0.height) || H;
+    const vdur = Math.max(0.05, Number(info.format?.duration) || 1.0);
+    videoMeta[id] = { absPath: absVid, width: vw, height: vh, dur: vdur };
+  }
+  const activeVideoStreams = new Map();
+  globalThis.__STUDIO_VIDEO_FRAMES__ = {};
+
+  function stopVideoStream(id) {
+    const st = activeVideoStreams.get(id);
+    if (!st) return;
+    try { st.ff.kill("SIGKILL"); } catch {}
+    activeVideoStreams.delete(id);
+    delete globalThis.__STUDIO_VIDEO_FRAMES__[id];
+  }
+  function stopAllVideoStreams() {
+    for (const id of [...activeVideoStreams.keys()]) stopVideoStream(id);
+  }
+  async function readNextRawFrame(st) {
+    const need = st.frameBytes;
+    while (st.accLen < need && !st.ended) {
+      const chunk = await new Promise((resolve) => {
+        const avail = st.ff.stdout.read();
+        if (avail) return resolve(avail);
+        const onRead = () => { cleanup(); resolve(st.ff.stdout.read()); };
+        const onEnd = () => { cleanup(); st.ended = true; resolve(null); };
+        const cleanup = () => {
+          st.ff.stdout.off("readable", onRead);
+          st.ff.stdout.off("end", onEnd);
+          st.ff.stdout.off("close", onEnd);
+        };
+        st.ff.stdout.once("readable", onRead);
+        st.ff.stdout.once("end", onEnd);
+        st.ff.stdout.once("close", onEnd);
+      });
+      if (!chunk) break;
+      st.chunks.push(chunk);
+      st.accLen += chunk.length;
+    }
+    if (st.accLen < need) return null;
+    const out = Buffer.allocUnsafe(need);
+    let copied = 0;
+    while (copied < need) {
+      const head = st.chunks[0];
+      const take = Math.min(head.length, need - copied);
+      head.copy(out, copied, 0, take);
+      copied += take;
+      if (take === head.length) st.chunks.shift();
+      else st.chunks[0] = head.subarray(take);
+      st.accLen -= take;
+    }
+    return out;
+  }
+  async function syncVideoFramesForTime(t) {
+    if (!Object.keys(videoMeta).length) return;
+    const covering = tlShots.filter((sh) => Number(sh.t) <= t && t < Number(sh.end));
+    const wanted = new Map();
+    for (const sh of covering) {
+      for (const mid of (sh.media_ids || [])) {
+        if (videoMeta[mid] && !wanted.has(mid)) wanted.set(mid, sh);
+      }
+    }
+    for (const id of [...activeVideoStreams.keys()]) {
+      if (!wanted.has(id)) stopVideoStream(id);
+    }
+    for (const [id, sh] of wanted.entries()) {
+      const vm = videoMeta[id];
+      const shotKey = `${sh.t}:${sh.end}`;
+      let st = activeVideoStreams.get(id);
+      if (!st || st.shotKey !== shotKey) {
+        if (st) stopVideoStream(id);
+        const rawOff = Math.max(0, t - Number(sh.t));
+        const localT = rawOff >= vm.dur ? (rawOff % vm.dur) : rawOff;
+        const frameBytes = vm.width * vm.height * 4;
+        const ffArgs = ["-v", "error", "-stream_loop", "-1", "-i", vm.absPath];
+        if (localT > 0.001) ffArgs.push("-ss", localT.toFixed(4));
+        ffArgs.push("-vf", `fps=${fps}`, "-f", "rawvideo", "-pix_fmt", "rgba", "-");
+        const ff = spawn("ffmpeg", ffArgs, { stdio: ["ignore", "pipe", "pipe"] });
+        const vCanvas = createCanvas(vm.width, vm.height);
+        const vCtx = vCanvas.getContext("2d");
+        const imgData = vCtx.createImageData(vm.width, vm.height);
+        st = { ff, shotKey, frameBytes, chunks: [], accLen: 0, ended: false, vCanvas, vCtx, imgData };
+        activeVideoStreams.set(id, st);
+      }
+      const rawBuf = await readNextRawFrame(st);
+      if (rawBuf) {
+        st.imgData.data.set(rawBuf);
+        st.vCtx.putImageData(st.imgData, 0, 0);
+        globalThis.__STUDIO_VIDEO_FRAMES__[id] = st.vCanvas;
+      }
+    }
   }
 
   const canvas = createCanvas(W, H);
@@ -352,12 +461,16 @@ async function runSingleChunkWorker(opts) {
     (async () => {
       try {
         for (let i = 0; i < n; i++) {
-          renderFrame((f0 + i) / fps);
+          const curT = (f0 + i) / fps;
+          await syncVideoFramesForTime(curT);
+          renderFrame(curT);
           const raw = canvas.data();
           if (!ff.stdin.write(raw)) await new Promise((r) => ff.stdin.once("drain", r));
         }
+        stopAllVideoStreams();
         ff.stdin.end();
       } catch (e) {
+        stopAllVideoStreams();
         ff.kill("SIGKILL");
         reject(e);
       }

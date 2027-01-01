@@ -41,7 +41,17 @@ REAL_SFX_EXTRAS = (
 )
 
 
-def _compile_sfx_hit(src: dict, default_t: float, default_gain: float, default_max_dur: float) -> dict:
+ALLOWED_SFX_KEYS = {"id", "t", "gain", "max_dur", "end"} | set(REAL_SFX_EXTRAS)
+
+
+def _compile_sfx_hit(src: dict, default_t: float, default_gain: float, default_max_dur: float, context: str = "sfx") -> dict:
+    unknown = sorted(set(src.keys()) - ALLOWED_SFX_KEYS)
+    if unknown:
+        hint = " (did you mean 't' instead of 'at'?)" if "at" in unknown else ""
+        raise SystemExit(
+            f"Unknown key(s) {unknown} in {context} entry {src}{hint}. "
+            f"Allowed keys: {sorted(ALLOWED_SFX_KEYS)}"
+        )
     hit = {"t": round(float(src.get("t", default_t)), 2)}
     if src.get("id") is not None:
         hit["sfx"] = src["id"]
@@ -145,6 +155,7 @@ def write_registries(proj: str, chapters: list[dict], all_shots: list[dict]) -> 
         used_ids.add(m.group(1))
 
     asset_lines = []
+    video_lines = []
     included_ids = set()
     for a in manifest_assets:
         aid = (a.get("id") or "").strip()
@@ -155,7 +166,10 @@ def write_registries(proj: str, chapters: list[dict], all_shots: list[dict]) -> 
         if not is_used:
             continue
         rel_fn = f"./assets/{fn}" if not fn.startswith(("./", "/", "assets/")) else (fn if fn.startswith("./") else f"./{fn}")
-        asset_lines.append(f'  {json.dumps(aid)}: {json.dumps(rel_fn)},')
+        if (a.get("kind") or "").lower() == "video" or fn.lower().endswith(".mp4"):
+            video_lines.append(f'  {json.dumps(aid)}: {json.dumps(rel_fn)},')
+        else:
+            asset_lines.append(f'  {json.dumps(aid)}: {json.dumps(rel_fn)},')
         included_ids.add(aid)
 
     # Warn if chapter JS explicitly references IMG.<id> not present in assets_manifest.json
@@ -168,10 +182,13 @@ def write_registries(proj: str, chapters: list[dict], all_shots: list[dict]) -> 
         "export const ASSET_FILES = {\n"
         + ("\n".join(asset_lines) + "\n" if asset_lines else "")
         + "};\n"
+        "export const VIDEO_ASSETS = {\n"
+        + ("\n".join(video_lines) + "\n" if video_lines else "")
+        + "};\n"
     )
     with open(os.path.join(proj, "assets_registry.js"), "w", encoding="utf-8") as f:
         f.write(asset_reg_txt)
-    return warnings, len(reg_entries), len(asset_lines)
+    return warnings, len(reg_entries), len(asset_lines) + len(video_lines)
 
 
 def write_facts_registry(proj: str, facts_rows: list[dict]) -> int:
@@ -265,17 +282,17 @@ def main():
                 hit_t = round(float(shot["shake_t"]) if shot.get("shake_t") is not None else ts, 2)
                 hit_times.add(hit_t)
             for s in shot.get("sfx") or []:
-                sfx_hits.append(_compile_sfx_hit(s, ts, 0.44, 1.0))
+                sfx_hits.append(_compile_sfx_hit(s, ts, 0.44, 1.0, context=f"{cid} shot@{ts}s sfx"))
 
         # Optional chapter-edge bridge SFX (e.g. riser before boundary / whoosh across edge)
         for s in ch.get("bridge_sfx") or []:
-            sfx_hits.append(_compile_sfx_hit(s, float(s.get("t", st)), 0.40, 1.4))
+            sfx_hits.append(_compile_sfx_hit(s, float(s.get("t", st)), 0.40, 1.4, context=f"{cid} bridge_sfx"))
 
         # Optional chapter ambient beds (passed to real-sfx via loop_to + role=ambience)
         for ab in ch.get("ambient") or []:
             t0 = round(float(ab.get("t", st)), 2)
             t1 = round(float(ab.get("end", en)), 2)
-            bed = _compile_sfx_hit(ab, t0, 0.20, 0.0)
+            bed = _compile_sfx_hit(ab, t0, 0.20, 0.0, context=f"{cid} ambient")
             bed.pop("max_dur", None)
             if "loop_to" not in bed and t1 > t0:
                 bed["loop_to"] = round(t1 - t0, 2)

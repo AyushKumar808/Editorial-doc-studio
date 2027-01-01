@@ -1,6 +1,6 @@
 // Executed in the QA browser. Re-draw without each image to estimate the actual
 // contribution after cropping, transforms, globalAlpha and overpainting.
-export function screenProbe({time, files}) {
+export function screenProbe({time, files, videoUrls = {}}) {
   const canvas = document.querySelector("#explainer-canvas") || document.querySelector("canvas");
   const mini = document.createElement("canvas");
   mini.width = 160; mini.height = 90;
@@ -8,7 +8,10 @@ export function screenProbe({time, files}) {
   const proto = CanvasRenderingContext2D.prototype;
   const draw = proto.drawImage, fill = proto.fillText;
   const seen = new Set(), events = new Set(), labels = new Set();
-  const lookup = new Map(Object.entries(files).map(([k,v]) => [new URL(v,location.href).href,k]));
+  const lookup = new Map([
+    ...Object.entries(files).map(([k,v]) => [new URL(v,location.href).href,k]),
+    ...Object.entries(videoUrls).map(([k,v]) => [v,k]),
+  ]);
   let disabled = null;
   const previous = window.__studioTrace;
   window.__studioTrace = (event, image) => {

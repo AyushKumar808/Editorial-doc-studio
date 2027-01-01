@@ -57,7 +57,7 @@ def visual(p, qa, metrics):
                 f"Starter text at {t}",
             )
             dt = (s["end"] - s["t"]) / 3
-            if any(media[k]["kind"] in ("photo", "screenshot") for k in current):
+            if any(media[k]["kind"] in ("photo", "screenshot", "video") for k in current):
                 real_time += dt
             if any(media[k]["kind"] == "ai" and v > 0.001 for k, v in items.items()):
                 require(re.search(r"\bAI\b", labels, re.I), f"Missing on-screen AI disclosure at {t}")
@@ -68,6 +68,11 @@ def visual(p, qa, metrics):
         for key in visible:
             if media[key]["kind"] == "screenshot":
                 require(key in highlights, f"{key}: no visible proof highlight in shot {i}")
+        if s["kind"] == "video":
+            require(
+                any(media[k]["kind"] == "video" for k in visible),
+                f"Shot {i}: video shot lacks visible .mp4 video frame evidence",
+            )
         if s["kind"] in ("map", "chart", "screenshot"):
             kind = "proof" if s["kind"] == "screenshot" else s["kind"]
             require(kind in events, f"Shot {i}: missing {kind} drawing helper")

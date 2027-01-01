@@ -251,21 +251,34 @@ def run_verify(resolved_path: str, sfx_track: str, strict: bool):
     try:
         data = json.loads(proc.stdout)
         rows = data.get("rows") or []
-        if strict and (not rows or proc.returncode):
-            raise SystemExit("real-sfx verification failed or returned no cues")
+        bad_rows = [r for r in rows if r.get("present") is False or r.get("ok") is False]
         missing = sum(1 for r in rows if r.get("present") is False)
-        bad = data.get("bad") or []
+        raw_bad = data.get("bad")
+        bad_count = int(raw_bad) if isinstance(raw_bad, (int, float)) else len(raw_bad or [])
         peak_db = float(data.get("peak_db", -99.0))
         mono = data.get("mono") or {}
         loss_db = mono.get("loss_db")
+        mono_bad = mono.get("bad") or []
         mono_txt = f" | mono={loss_db:.1f}dB" if loss_db is not None else ""
         clip = peak_db >= -0.05
-        status = "FAIL" if (clip or missing or (strict and bad)) else ("WARN" if bad else "OK")
-        print(f"VERIFY: {status} | cues={len(rows)} missing={missing} off={len(bad)} | sfx_peak={peak_db:.1f}dB{mono_txt}")
-        if status == "FAIL":
-            raise SystemExit(1)
+        status = "FAIL" if (clip or missing or proc.returncode or not rows or (strict and bad_count)) else ("WARN" if bad_count else "OK")
+        print(f"VERIFY: {status} | cues={len(rows)} missing={missing} off={bad_count} | sfx_peak={peak_db:.1f}dB{mono_txt}")
+        if bad_rows or mono_bad or (strict and (not rows or proc.returncode)):
+            for r in bad_rows[:8]:
+                note = f" | {r.get('note')}" if r.get("note") else ""
+                print(
+                    f"  [VERIFY FAIL] #{r.get('n')} t={r.get('t')}s {r.get('label')} "
+                    f"present={r.get('present')} ok={r.get('ok')} off_ms={r.get('off_ms')} tol_ms={r.get('tol_ms')}{note}"
+                )
+            for mb in mono_bad[:5]:
+                print(f"  [MONO FAIL] {mb}")
+            if not rows and proc.stderr.strip():
+                print(f"  [VERIFY STDERR] {proc.stderr.strip()[:400]}")
+        if status == "FAIL" or (strict and (not rows or proc.returncode)):
+            raise SystemExit("real-sfx verification failed — see [VERIFY FAIL] rows above")
     except json.JSONDecodeError:
-        print(f"VERIFY: exit={proc.returncode} (non-JSON output)")
+        err_tail = (proc.stderr or proc.stdout or "").strip()[:400]
+        print(f"VERIFY: exit={proc.returncode} (non-JSON output): {err_tail}")
         if strict:
             raise SystemExit(1)
 
