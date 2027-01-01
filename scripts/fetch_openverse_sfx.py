@@ -201,7 +201,7 @@ def validate_audio_file(path: str) -> float:
             "-show_entries", "stream=codec_type:format=duration",
             "-of", "json", path,
         ],
-        text=True,
+        text=True, timeout=30,
     )
     info = json.loads(out)
     if not info.get("streams"):
@@ -213,7 +213,7 @@ def validate_audio_file(path: str) -> float:
 
 
 def db_has(asset_id: str) -> bool:
-    res = subprocess.run([sys.executable, LIB_DB, "has", asset_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    res = subprocess.run([sys.executable, LIB_DB, "has", asset_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
     return res.returncode == 0
 
 
@@ -239,7 +239,7 @@ def register_asset(asset_id: str, tmp_file: str, cand: dict, kind: str, query: s
         "--max-dur", str(max_dur_hint),
         "--attribution", f"{cand['title']} by {cand['creator']} ({cand['license']}) via {cand['provider']}",
     ]
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, timeout=60)
 
 
 def process_item(item: dict, args) -> bool:

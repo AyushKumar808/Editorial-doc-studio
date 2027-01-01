@@ -435,7 +435,7 @@ def main():
         v_af = build_adaptive_voice_af(voice_in) if plan.get("adaptive_mastering", True) else VOICE_AF
         subprocess.run(
             ["ffmpeg", "-y", "-i", voice_in, "-af", v_af, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", voice_stem],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180,
         )
 
     # 2. Prep continuous crossfaded bgm_stem.wav
@@ -443,7 +443,7 @@ def main():
     if plan.get("bgm_tracks") and not (args.skip_stems and os.path.exists(bgm_stem)):
         subprocess.run(
             [sys.executable, MIX_BGM_SCRIPT, "--plan", plan_path, "--voice", voice_stem, "--out", bgm_stem, "--bgm-only"],
-            check=True, stdout=subprocess.DEVNULL,
+            check=True, stdout=subprocess.DEVNULL, timeout=180,
         )
 
     # 3. Map SFX hits + ambient beds -> full real-sfx cue sheet
@@ -544,7 +544,7 @@ def main():
         return
 
     log_path = os.path.join(proj, "_audio_mix.log")
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
     combined = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
     with open(log_path, "w", encoding="utf-8") as f:
         f.write(combined)

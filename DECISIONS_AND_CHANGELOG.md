@@ -931,3 +931,29 @@
     - **`vid_factory`** (cardboard taping machine) -> **LIVE `jev-1.14.0` `AUTO_REJECT`** (**3/3 frames** unanimously picked **`weak_or_small_scale`**, `visual_scale_fit = 0.41 / 0.31 / 0.27` — whereas old `fits_prob` alone was **`0.70`**!).
   - Verified `py_compile`, `test_jev_guardrails.py` (`5/5 PASS`), full `unittest discover -s tests`, and `smoke_test_e2e.py`.
   - **DO NOT** pass `--no-jev` in production, **DO NOT** remove `source_title`/`source_tags` from Jev `cache_sig`, **DO NOT** hard-block `min_video_fraction` globally on `history`/`law` docs, and **DO NOT** cover up wrong-country B-roll with vague labels.
+
+
+---
+
+## 48. Anti-Hang Timeouts, Best-of-4 2×2 Jev Picker, `drawEditorialProof` Safe Margin, `autotune_sfx.py` & `evals/`
+
+- **Problem kya aa rhi thi:**
+  1. Silent hangs/freezes drove AI shortcutting (`39` `subprocess`/`urlopen` calls across `15` scripts lacked `timeout=`, `transcribe_words.py` lacked `local_files_only=True` offline cache-first check, `fetch_licensed_video.py` lacked mid-stream throughput stall abort, and `media_hub.py` repeatedly hit blocked `loc.gov` `403` without cooldown).
+  2. `media_hub.py` ran up to `4` separate sequential Jev calls (blindly scoring each image alone instead of comparing candidates side-by-side) and lacked `wax` / `madame tussauds` / `statue` / `replica` junk tokens or automatic `commons == 0 -> pixabay` fallback.
+  3. `drawEditorialProof()` in `scripts/doc_engine.js` drew its kicker at `y=56/58`, triggering `SAFE_MARGIN` warnings against `safe.top = 72`.
+  4. No bounded SFX auto-tuner (`autotune_sfx.py`) or skill-level benchmark/trap suite (`evals/run_evals.py`) existed.
+- **Kya kiya:**
+  - **`scripts/doc_engine.js`:** Moved `drawEditorialProof()` kicker to `y=82/84` (`cy=128`, `maxCh=670`) — keeps Vox macro push-in (`1.0 -> 1.24`) intact while eliminating `SAFE_MARGIN` warnings!
+  - **`scripts/jev_gate.py` & `scripts/media_hub.py`:** Added **`pick_best_of_4()`** (single labeled `1536×864` `2×2` grid + per-quadrant metadata -> **1 Jev comparative call** for 4 parallel-downloaded candidates!), added `wax`/`tussauds`/`statue`/`replica`/`figurine`/`sculpture` to `CORE_JUNK_RE`, added **24h `loc` cooldown cache** in `media_cache.db`, and added **`commons == 0 -> pixabay` auto-fallback**.
+  - **`scripts/transcribe_words.py`, `scripts/fetch_licensed_video.py`, `scripts/fetch_openverse_sfx.py`, `scripts/timeline_to_cues.py`:** Added `local_files_only=True` cache-first check + `6s` HF reachability probe; added **`STALLED_DOWNLOAD`** throughput abort (`<150 KB/s` for `8s`) + `30 MB` `1080p` cap + structured `next_action` JSON; added explicit `timeout=` on all FFmpeg/ffprobe/mix subprocess calls.
+  - **`scripts/autotune_sfx.py` (new):** Bounded `<= 2`-round SFX auto-solver reading `mix`/`verify`/`critique` outputs (`gain_db`, `highpass`, `amb_wind_low` hiss swap hint).
+  - **`evals/run_evals.py` (new):** Automated **`0–100` Skill Benchmark** covering 4 adversarial lazy-AI trap tests (Wiki spam, `BYPASSED_NO_JEV`, `evilpixabay.com`, `COUNTRY_MISMATCH`), Zero-Box/safe-margin checks, `wax`/`statue` junk filter, anti-hang/4-up checks, and audio mastering checks.
+- **Kyun kiya:**
+  - Eliminates silent freezes that push agents into lazy bypasses, makes photo selection `4×` cheaper/faster with better comparative quality, eliminates `SAFE_MARGIN` noise without flattening macro zoom, cuts SFX tuning loops to `<= 2` rounds, and gives a repeatable `0–100` benchmark after any future skill/rule change.
+- **Iteration Trail:**
+  1. First `evals/run_evals.py` run hit `90/100` (`host_matches` takes `(host, domain)` strings, not `(url, tuple)`) -> fixed test call -> **`100/100` in `0.2s`**.
+  2. First live `media_hub.py` Best-of-4 Jev call hit `fallback_error` because `pick_best_of_4()` passed `{"mime_type": "image/jpeg", "data": b64}` instead of TypeSafe's `{"type": "image", "format": "jpeg", "data_base64": b64}` -> fixed immediately!
+- **Verified & DO NOT:**
+  - Verified live **`media_hub.py` Best-of-4 `2×2` Jev (`jev-1.14.0`, 1 call!)**: across 4 Pixabay candidates (`#6322085` plastic packer, `#186980` steel/automation factory, `#1801661` abandoned ruin, `#2612056` 3D CGI globe), Jev **picked `#186980` (`pick_2`, `AUTO_PASS`, `quality=2.63`, `conf=0.65`)**!
+  - Verified: `node --check scripts/doc_engine.js` (`0`), `py_compile` (`0`), **`evals/run_evals.py` (`100/100`, `0.2s`)**, `unittest discover -s tests` (`43/44` pass; only pre-existing `test_protected_publication` missing `openssl` on Windows `PATH`), and `smoke_test_e2e.py` (`8/8 PASS`, `hard=0`, `mean_abs_diff=6.10`).
+  - **DO NOT** flatten `drawEditorialProof()` `maxZoom` back to `1.0`, **DO NOT** replace `1` search + `4` parallel downloads + `1` Best-of-4 Jev call with `4` identical Pixabay search calls, and **DO NOT** remove `local_files_only=True` from `transcribe_words.py`.

@@ -46,7 +46,8 @@ NEWS_TTL = 7 * 86400
 
 CORE_JUNK_RE = re.compile(
     r"(?:\bcollage\b|events[\s_-]*collage|\blogo\b|\bicon\b|flag[\s_-]*of|coat[\s_-]*of[\s_-]*arms|\bemblem\b|"
-    r"\bstamp\b|\bcoin\b|watermark|getty|shutterstock|alamy|istock|reuters|ap[\s_-]*photo|commons-logo|wikidata|\bsymbol\b)",
+    r"\bstamp\b|\bcoin\b|\bwax\b|madame[\s_-]*tussauds|\btussauds\b|\bstatue\b|\breplica\b|\bfigurine\b|"
+    r"\bsculpture\b|watermark|getty|shutterstock|alamy|istock|reuters|ap[\s_-]*photo|commons-logo|wikidata|\bsymbol\b)",
     re.I,
 )
 MEMORIAL_JUNK_RE = re.compile(
@@ -129,6 +130,14 @@ def _open_cache() -> sqlite3.Connection:
         """
     )
     return conn
+
+
+def _is_source_cooled(source_name: str, ttl: int = 86400) -> bool:
+    return bool(_cache_get(f"cooldown:{source_name}", ttl))
+
+
+def _cool_source(source_name: str, reason: str = "HTTP 403"):
+    _cache_put(f"cooldown:{source_name}", "cooldown", {"reason": reason, "ts": time.time()})
 
 
 def _cache_get(key: str, ttl: int):
@@ -576,9 +585,15 @@ def search_photos(
 
     if raw_cands is None:
         raw_cands = []
+        commons_got_zero = False
         for s in src_list:
+            if s == "loc" and _is_source_cooled("loc", 86400):
+                errors.append("loc:cooldown_24h")
+                continue
             if s == "commons":
                 c, err = adapter_commons(query, min_width=min_width, aspect=aspect)
+                if not c:
+                    commons_got_zero = True
             elif s == "pixabay":
                 c, err = adapter_pixabay_photo(query, min_width=min_width, aspect=aspect)
             elif s == "pexels":
@@ -587,6 +602,8 @@ def search_photos(
                 c, err = adapter_unsplash_photo(query, min_width=min_width, aspect=aspect)
             elif s == "loc":
                 c, err = adapter_loc(query, min_width=min_width)
+                if err and "403" in str(err):
+                    _cool_source("loc", str(err))
             elif s == "archive":
                 c, err = adapter_archive(query)
             elif s == "openverse":
@@ -596,6 +613,12 @@ def search_photos(
             raw_cands.extend(c)
             if err and not err.endswith(":key_missing"):
                 errors.append(err)
+        # Auto-fallback to Pixabay photos whenever Commons returns 0 and PIXABAY_API_KEY is available!
+        if commons_got_zero and "pixabay" not in src_list:
+            c_fb, e_fb = adapter_pixabay_photo(query, min_width=min_width, aspect=aspect)
+            raw_cands.extend(c_fb)
+            if e_fb and not e_fb.endswith(":key_missing"):
+                errors.append(e_fb)
         if raw_cands:
             _cache_put(ck, "photo", raw_cands)
 
@@ -625,34 +648,90 @@ def search_photos(
     preview_blobs = []
 
     if want_jev and ranked:
+        from concurrent.futures import ThreadPoolExecutor
+        # Filter deterministic $0 country conflicts before downloading anything!
+        safe_ranked = []
+        for c in ranked:
+            if jev_gate.check_metadata_conflict(query, narration or query, c.get("title", ""), c.get("tags", "")):
+                jev_rejected += 1
+                continue
+            safe_ranked.append(c)
+
         with tempfile.TemporaryDirectory() as td:
-            for idx, c in enumerate(ranked[: max(limit * 2, 10)]):
-                # Deterministic $0 pre-screen country mismatch guard before downloading!
-                mc = jev_gate.check_metadata_conflict(query, narration or query, c.get("title", ""), c.get("tags", ""))
-                if mc:
-                    jev_rejected += 1
-                    continue
+            # Fast parallel Best-of-4 2x2 comparative Jev pick (1 Jev call for 4 candidates -> 4x faster & cheaper!)
+            top_batch = safe_ranked[: min(4, len(safe_ranked))]
+            def _dl_one(pair):
+                i_cand, cand_obj = pair
                 try:
-                    raw = fla._http_get(c["url"], timeout=15)
-                    tmp_p = Path(td) / f"cand_{idx}.jpg"
-                    tmp_p.write_bytes(raw)
-                    jv = jev_gate.screen_photo(
-                        tmp_p, query=query, narration=narration or query, locate_subject=locate_subject,
-                        source_title=c.get("title", ""), source_tags=c.get("tags", ""),
+                    raw = fla._http_get(cand_obj["url"], timeout=10)
+                    tp_i = Path(td) / f"cand4_{i_cand}.jpg"
+                    tp_i.write_bytes(raw)
+                    return i_cand, cand_obj, tp_i, raw, None
+                except Exception as exc:
+                    return i_cand, cand_obj, None, None, str(exc)[:80]
+
+            dl_ok = []
+            if len(top_batch) >= 2 and not locate_subject:
+                with ThreadPoolExecutor(max_workers=4) as ex:
+                    for i_cand, cand_obj, tp_i, raw, dl_err in ex.map(_dl_one, list(enumerate(top_batch))):
+                        if dl_err:
+                            errors.append(f"cand_dl:{cand_obj.get('source', '?')}:{dl_err}")
+                        else:
+                            dl_ok.append((cand_obj, tp_i, raw))
+                if len(dl_ok) >= 2:
+                    p4 = jev_gate.pick_best_of_4(
+                        [x[1] for x in dl_ok],
+                        query=query,
+                        narration=narration or query,
+                        candidates_meta=[{"title": x[0].get("title", ""), "tags": x[0].get("tags", "")} for x in dl_ok],
                     )
-                    c["jev"] = jv
-                    if jv.get("decision") == "AUTO_REJECT":
-                        jev_rejected += 1
+                    if p4.get("decision") == "AUTO_REJECT":
+                        jev_rejected += len(dl_ok)
+                        safe_ranked = safe_ranked[len(top_batch):]
+                    elif p4.get("picked_index") is not None:
+                        win_i = int(p4["picked_index"])
+                        win_cand, _, win_raw = dl_ok[win_i]
+                        win_cand["jev"] = {
+                            "decision": p4.get("decision", "GREY_ZONE"),
+                            "mode": p4.get("mode", "jev_live"),
+                            "choice": p4.get("choice", ""),
+                            "quality_score": p4.get("winner_quality"),
+                            "confidence": p4.get("confidence"),
+                        }
+                        approved.append(win_cand)
+                        if preview_path:
+                            preview_blobs.append((win_cand.get("source", "?"), win_cand.get("title", "")[:24], f"BEST:{p4.get('decision')}", win_raw))
+                        for j, (other_c, _, other_raw) in enumerate(dl_ok):
+                            if j != win_i and len(approved) < limit:
+                                other_c["jev"] = {"decision": "GREY_ZONE", "mode": "4up_runner_up", "choice": f"runner_up_{j + 1}"}
+                                approved.append(other_c)
+                                if preview_path and len(preview_blobs) < limit:
+                                    preview_blobs.append((other_c.get("source", "?"), other_c.get("title", "")[:24], "RUNNER_UP", other_raw))
+                        safe_ranked = []  # Best-of-4 satisfied cleanly!
+
+            # Sequential fallback (for locate_subject box calls or when Best-of-4 batch was rejected/small)
+            if len(approved) < limit and safe_ranked:
+                for idx, c in enumerate(safe_ranked[: max(limit * 2, 8)]):
+                    try:
+                        raw = fla._http_get(c["url"], timeout=12)
+                        tmp_p = Path(td) / f"cand_{idx}.jpg"
+                        tmp_p.write_bytes(raw)
+                        jv = jev_gate.screen_photo(
+                            tmp_p, query=query, narration=narration or query, locate_subject=locate_subject,
+                            source_title=c.get("title", ""), source_tags=c.get("tags", ""),
+                        )
+                        c["jev"] = jv
+                        if jv.get("decision") == "AUTO_REJECT":
+                            jev_rejected += 1
+                            continue
+                        approved.append(c)
+                        if preview_path and len(preview_blobs) < limit:
+                            preview_blobs.append((c.get("source", "?"), c.get("title", "")[:24], jv.get("decision", "?"), raw))
+                        if len(approved) >= limit:
+                            break
+                    except Exception as e:
+                        errors.append(f"cand_dl:{c.get('source', '?')}:{str(e)[:80]}")
                         continue
-                    approved.append(c)
-                    if preview_path and len(preview_blobs) < limit:
-                        preview_blobs.append((c.get("source", "?"), c.get("title", "")[:24], jv.get("decision", "?"), raw))
-                    if len(approved) >= limit:
-                        break
-                except Exception as e:
-                    # Skip unreachable/dead candidate URLs rather than returning broken links
-                    errors.append(f"cand_dl:{c.get('source', '?')}:{str(e)[:80]}")
-                    continue
         final_items = approved[:limit]
     else:
         final_items = ranked[:limit]

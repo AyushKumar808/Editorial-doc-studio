@@ -157,8 +157,26 @@ def _run_openai_whisper(wav_path, offset, model_name, lang, prompt):
 
 def _run_faster_whisper(wav_path, offset, model_name, lang, prompt):
     from faster_whisper import WhisperModel
-    # int8 CPU uses CTranslate2; matches locally cached Systran/faster-whisper-* models cleanly.
-    m = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=4)
+    # int8 CPU uses CTranslate2; try offline local cache FIRST so stalled HuggingFace CDN never hangs 11 min!
+    try:
+        m = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True)
+    except Exception:
+        if os.environ.get("HF_HUB_OFFLINE") == "1":
+            raise RuntimeError(
+                f"Cached faster-whisper model '{model_name}' not found locally while HF_HUB_OFFLINE=1. "
+                f"Use a cached model (base/small/tiny) or pass --transcript."
+            )
+        # Fail fast if HuggingFace is unreachable instead of silently hanging
+        import urllib.request as _ur
+        try:
+            with _ur.urlopen(_ur.Request("https://huggingface.co", method="HEAD"), timeout=6):
+                pass
+        except Exception as _net_err:
+            raise RuntimeError(
+                f"STT model '{model_name}' not cached and huggingface.co unreachable ({_net_err}). "
+                f"Switch to a locally cached model (base/small/tiny) or pass --transcript."
+            )
+        m = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=4)
     kwargs = dict(
         task="transcribe",
         beam_size=5,
@@ -360,7 +378,7 @@ def main():
     dur = float(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", args.audio
-    ], text=True).strip())
+    ], text=True, timeout=30).strip())
     workers = 1 if (dur < 120 or engine == "tinyasr") else max(1, args.workers)
     step = dur / workers
     tmp_dir = tempfile.mkdtemp(prefix="doc_asr_")
@@ -373,7 +391,7 @@ def main():
             subprocess.run([
                 "ffmpeg", "-y", "-ss", f"{s0:.2f}", "-t", f"{step:.2f}",
                 "-i", args.audio, "-ar", "16000", "-ac", "1", wav
-            ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
             jobs.append((i, wav, s0, engine, args.model, args.lang, prompt, args.tinyasr_lib, args.tinyasr_model, args.tinyasr_vad))
 
         raw_segs = []
@@ -415,7 +433,7 @@ def main():
                     subprocess.run([
                         "ffmpeg", "-y", "-ss", f"{a0:.2f}", "-t", f"{a1 - a0:.2f}",
                         "-i", args.audio, "-ar", "16000", "-ac", "1", up_wav
-                    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
                     _, up_segs = _run_chunk((fi, up_wav, a0, engine, "small", args.lang, prompt, None, None, None))
                     up_clean, _ = sanitize_segments(up_segs, dur)
                     if up_clean and not any(x["type"] == "GARBLED_SCRIPT" for x in audit_transcript(up_clean, dur)["flags"]):

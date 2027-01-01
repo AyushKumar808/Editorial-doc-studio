@@ -2818,23 +2818,23 @@ export function drawEditorialProof(ctx, stage, img, t, start, end, cropRect, hig
   const ex = clamp(fx - effW * 0.5, sx, sx + sw - effW);
   const ey = clamp(fy - effH * 0.5, sy, sy + sh - effH);
 
-  // Bare header above proof sheet
+  // Bare header above proof sheet (strictly inside safe.top = 72 -> ZERO SAFE_MARGIN warns!)
   ctx.save();
   ctx.fillStyle = accent;
-  ctx.fillRect(96, 56, 52, 4);
+  ctx.fillRect(96, 82, 52, 4);
   ctx.restore();
-  stage.drawText(String(kicker).toUpperCase(), 162, 58, {
+  stage.drawText(String(kicker).toUpperCase(), 162, 84, {
     size: 13, weight: 700, family: FONT.mono, color: dark ? "rgba(245,242,235,0.72)" : "#5C5447",
     baseline: "middle", letterSpacing: 2.5, alpha: entry,
   });
 
   // Clean frameless paper excerpt card (thin left rule ONLY, soft drop shadow, ZERO browser chrome!)
-  const maxCw = 1660, maxCh = 690;
+  const maxCw = 1660, maxCh = 670;
   const cropRatio = Math.max(0.55, effW / Math.max(1, effH));
   const cw = cropRatio >= maxCw / maxCh ? maxCw : Math.round(maxCh * cropRatio);
   const ch = cropRatio >= maxCw / maxCh ? Math.round(maxCw / cropRatio) : maxCh;
   const cx = W * 0.5 - cw * 0.5;
-  const cy = 112 + Math.round((710 - ch) * 0.5) + lerp(26, 0, entry);
+  const cy = 128 + Math.round((690 - ch) * 0.5) + lerp(26, 0, entry);
 
   ctx.save();
   ctx.shadowColor = dark ? "rgba(0,0,0,0.62)" : "rgba(38,30,18,0.14)";

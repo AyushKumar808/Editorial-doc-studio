@@ -62,31 +62,48 @@ def _http_get_json(url: str, headers: dict | None = None, timeout: int = 20) -> 
         return json.loads(r.read().decode("utf-8", errors="replace"))
 
 
-def _download_file(url: str, dst: Path, max_bytes: int = MAX_DOWNLOAD_BYTES, timeout: int = 35):
+def _download_file(url: str, dst: Path, max_bytes: int = MAX_DOWNLOAD_BYTES, timeout: int = 25, min_bps: int = 150 * 1024, stall_sec: float = 8.0):
+    """Fail-fast video download with hard total timeout AND mid-stream throughput stall abort!"""
     last_err = None
     for attempt in range(2):
         try:
             req = urllib.request.Request(url, headers=UA)
             total = 0
+            t_start = time.monotonic()
+            win_t = t_start
+            win_bytes = 0
             with urllib.request.urlopen(req, timeout=timeout) as r, dst.open("wb") as f:
                 while True:
                     chunk = r.read(262144)
                     if not chunk:
                         break
-                    total += len(chunk)
+                    now = time.monotonic()
+                    n = len(chunk)
+                    total += n
+                    win_bytes += n
                     if total > max_bytes:
                         raise ValueError(f"Video download exceeded {max_bytes // (1024 * 1024)} MB cap")
+                    if now - t_start > timeout:
+                        raise TimeoutError(f"Video download exceeded {timeout}s total cap")
+                    if now - win_t >= stall_sec:
+                        bps = win_bytes / max(0.001, now - win_t)
+                        if bps < min_bps:
+                            raise TimeoutError(f"STALLED_DOWNLOAD: {bps / 1024:.0f} KB/s < {min_bps / 1024:.0f} KB/s over {stall_sec:.0f}s")
+                        win_t = now
+                        win_bytes = 0
                     f.write(chunk)
             return total
         except Exception as e:
             last_err = e
+            if isinstance(e, (TimeoutError, ValueError)) and "STALLED_DOWNLOAD" in str(e):
+                raise  # fail fast to next candidate instead of retrying a throttled CDN!
             if attempt == 0:
-                time.sleep(1.0)
+                time.sleep(0.8)
                 continue
     raise last_err
 
 
-def select_pixabay_video_tier(vids: dict, min_width: int = 640, prefer_4k: bool = False, max_1080p_bytes: int = 45 * 1024 * 1024) -> dict | None:
+def select_pixabay_video_tier(vids: dict, min_width: int = 640, prefer_4k: bool = False, max_1080p_bytes: int = 30 * 1024 * 1024) -> dict | None:
     """Smart 1080p-first tier picker (avoids 60-98 MB 4K stalls while preserving crisp 1080p quality!)."""
     tiers = []
     for tier in ("large", "medium", "small"):
@@ -400,7 +417,7 @@ def adapter_commons_video(query: str) -> tuple[list[dict], str | None]:
 def probe_video(path: Path) -> dict:
     raw = subprocess.check_output(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,codec_name,avg_frame_rate,duration", "-show_entries", "format=duration", "-of", "json", str(path)],
-        text=True,
+        text=True, timeout=30,
     )
     d = json.loads(raw)
     st = (d.get("streams") or [{}])[0]
@@ -428,7 +445,7 @@ def trim_clip_ffmpeg(src: Path, dst: Path, in_sec: float, clip_dur: float, fps: 
         "-movflags", "+faststart",
         str(dst),
     ]
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, timeout=90)
 
 
 def extract_keyframes(video_path: Path, out_dir: Path, fracs: tuple[float, ...] = (0.15, 0.50, 0.85)) -> list[Path]:
@@ -441,7 +458,7 @@ def extract_keyframes(video_path: Path, out_dir: Path, fracs: tuple[float, ...] 
         fp = out_dir / f"kf_{i}.jpg"
         subprocess.run(
             ["ffmpeg", "-y", "-nostdin", "-v", "error", "-ss", f"{ts:.3f}", "-i", str(video_path), "-frames:v", "1", "-q:v", "3", str(fp)],
-            check=True,
+            check=True, timeout=30,
         )
         if fp.is_file():
             paths.append(fp)
@@ -665,7 +682,10 @@ def main():
             except Exception as e:
                 rejected.append({"title": cand.get("title", "")[:50], "reason": str(e)[:120]})
 
-    print(json.dumps({"ok": False, "id": args.id, "source_errors": errs, "rejected": rejected}, indent=2, ensure_ascii=False))
+    print(json.dumps({
+        "ok": False, "id": args.id, "source_errors": errs, "rejected": rejected,
+        "next_action": "Try broader/different English query terms, switch --mode archival/modern, or check PIXABAY_API_KEY.",
+    }, indent=2, ensure_ascii=False))
     raise SystemExit(1)
 
 

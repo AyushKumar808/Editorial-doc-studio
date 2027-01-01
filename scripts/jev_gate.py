@@ -550,6 +550,104 @@ def screen_photo(
     return out
 
 
+def pick_best_of_4(
+    image_paths: list[str | Path],
+    query: str,
+    narration: str = "",
+    candidates_meta: list[dict] | None = None,
+) -> dict:
+    """
+    Comparative Best-of-4 picker in ONE single TypeSafe Jev call!
+    Composites up to 4 candidates into a crisp labeled 1536x864 2x2 grid (`1`..`4`),
+    passes source metadata (`title`/`tags`) inside `state` & `cache_sig`, and asks Jev
+    to choose `pick_1`..`pick_4` or `none_or_bad` (4x cheaper, 4x faster, better relative choice!).
+    """
+    paths = [Path(p) for p in image_paths[:4]]
+    if not paths:
+        return {"ok": False, "mode": "empty", "decision": "GREY_ZONE", "picked_index": None}
+    cfg = get_config()
+    if not cfg["api_key"]:
+        return {"ok": False, "mode": "fallback_no_key", "decision": "GREY_ZONE", "picked_index": 0}
+
+    from PIL import ImageDraw
+    cell_w, cell_h = 768, 432
+    grid = Image.new("RGB", (cell_w * 2, cell_h * 2), (16, 18, 22))
+    draw = ImageDraw.Draw(grid)
+    shas = []
+    meta_map = {}
+    for i, fp in enumerate(paths):
+        shas.append(hashlib.sha256(fp.read_bytes()).hexdigest()[:16])
+        with Image.open(fp) as im:
+            rgb = ImageOps.exif_transpose(im).convert("RGB")
+        rgb.thumbnail((cell_w - 8, cell_h - 8), Image.Resampling.LANCZOS)
+        gx, gy = (i % 2) * cell_w, (i // 2) * cell_h
+        grid.paste(rgb, (gx + (cell_w - rgb.width) // 2, gy + (cell_h - rgb.height) // 2))
+        draw.rectangle([gx + 6, gy + 6, gx + 54, gy + 46], fill=(0, 0, 0))
+        draw.text((gx + 22, gy + 18), str(i + 1), fill=(255, 220, 60))
+        m = (candidates_meta[i] if (candidates_meta and i < len(candidates_meta)) else {}) or {}
+        meta_map[f"candidate_{i + 1}"] = f"{str(m.get('title') or '')[:140]} | {str(m.get('tags') or '')[:120]}".strip(" |")
+
+    buf = io.BytesIO()
+    grid.save(buf, format="JPEG", quality=88)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    ref_token = "GRID_4UP"
+    state = {
+        ref_token: ref_token,
+        "requested_subject": query,
+        "narration_line": narration or query,
+        "metadata_by_quadrant": meta_map,
+    }
+    criteria = {
+        f"pick_{i + 1}": f"Quadrant {i + 1} (top-left=1, top-right=2, bottom-left=3, bottom-right=4) is the BEST authentic, crisp, high-scale documentary photo for requested_subject."
+        for i in range(len(paths))
+    }
+    criteria["none_or_bad"] = "ALL quadrants are wrong country/era, wax/statue/replica, tiny weak-scale stock cliche, blurry, watermarked, collage, funeral, or unrelated."
+
+    questions = {
+        "best": {
+            "type": "choice",
+            "instructions": f"Compare quadrants 1..{len(paths)} in `{ref_token}` using BOTH pixels AND `metadata_by_quadrant`. Pick the SINGLE strongest documentary image, or `none_or_bad` if none deserve broadcast quality.",
+            "criteria": criteria,
+        },
+        "winner_quality": {
+            "type": "score",
+            "instructions": f"Rate the documentary broadcast quality of the single best quadrant in `{ref_token}` (0=unusable/all bad, 4=iconic hero-grade).",
+            "criteria": [
+                "Unusable: all candidates wrong, watermarked, wax/statue, or blurry",
+                "Poor: weak framing, small scale, or stock cliche",
+                "Usable: acceptable real editorial photograph",
+                "Strong: crisp, authentic, well-composed documentary shot",
+                "Hero-grade: iconic, razor-sharp, broadcast-quality shot",
+            ],
+        },
+    }
+    cache_sig = json.dumps(
+        {"v": "4up_v1", "shas": shas, "q": query, "n": narration, "m": meta_map},
+        sort_keys=True, ensure_ascii=False,
+    )
+    res = _call_systemone(state, questions, assets={ref_token: {"type": "image", "format": "jpeg", "data_base64": b64}}, has_images_or_box=True, task="pick_best_of_4", cache_sig=cache_sig)
+    if not res["ok"]:
+        return {"ok": False, "mode": res["mode"], "decision": "GREY_ZONE", "picked_index": 0, "reason": res["reason"]}
+
+    best = res["answers"]["best"]
+    choice = best["choice"]
+    conf = float(best["confidence"])
+    qual = float(res["answers"]["winner_quality"]["score"])
+    if choice == "none_or_bad" or qual < 1.0:
+        return {
+            "ok": True, "mode": res["mode"], "model": res["model"],
+            "decision": "AUTO_REJECT", "choice": choice, "confidence": round(conf, 3),
+            "winner_quality": round(qual, 2), "picked_index": None, "usage": res.get("usage", {}),
+        }
+    idx = int(choice.split("_")[1]) - 1
+    dec = "AUTO_PASS" if (conf >= 0.55 and qual >= 2.0) else "GREY_ZONE"
+    return {
+        "ok": True, "mode": res["mode"], "model": res["model"],
+        "decision": dec, "choice": choice, "confidence": round(conf, 3),
+        "winner_quality": round(qual, 2), "picked_index": idx, "usage": res.get("usage", {}),
+    }
+
+
 def route_photos(image_paths: list[str | Path], shot_options: dict[str, str], narration_hint: str = "") -> list[dict]:
     """Batch 4+1 router: assigns each image to the right shot ID or `none_or_bad`."""
     results = []
