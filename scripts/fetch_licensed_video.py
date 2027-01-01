@@ -62,19 +62,51 @@ def _http_get_json(url: str, headers: dict | None = None, timeout: int = 20) -> 
         return json.loads(r.read().decode("utf-8", errors="replace"))
 
 
-def _download_file(url: str, dst: Path, max_bytes: int = MAX_DOWNLOAD_BYTES, timeout: int = 60):
-    req = urllib.request.Request(url, headers=UA)
-    total = 0
-    with urllib.request.urlopen(req, timeout=timeout) as r, dst.open("wb") as f:
-        while True:
-            chunk = r.read(262144)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValueError(f"Video download exceeded {max_bytes // (1024 * 1024)} MB cap")
-            f.write(chunk)
-    return total
+def _download_file(url: str, dst: Path, max_bytes: int = MAX_DOWNLOAD_BYTES, timeout: int = 35):
+    last_err = None
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            total = 0
+            with urllib.request.urlopen(req, timeout=timeout) as r, dst.open("wb") as f:
+                while True:
+                    chunk = r.read(262144)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError(f"Video download exceeded {max_bytes // (1024 * 1024)} MB cap")
+                    f.write(chunk)
+            return total
+        except Exception as e:
+            last_err = e
+            if attempt == 0:
+                time.sleep(1.0)
+                continue
+    raise last_err
+
+
+def select_pixabay_video_tier(vids: dict, min_width: int = 640, prefer_4k: bool = False, max_1080p_bytes: int = 45 * 1024 * 1024) -> dict | None:
+    """Smart 1080p-first tier picker (avoids 60-98 MB 4K stalls while preserving crisp 1080p quality!)."""
+    tiers = []
+    for tier in ("large", "medium", "small"):
+        v = vids.get(tier) or {}
+        if v.get("url") and int(v.get("width") or 0) >= min_width:
+            tiers.append((tier, v))
+    if not tiers:
+        return None
+    if prefer_4k:
+        return tiers[0][1]
+    for _, v in tiers:
+        w = int(v.get("width") or 0)
+        sz = int(v.get("size") or 0)
+        if 1280 <= w <= 1920 and (sz == 0 or sz <= max_1080p_bytes):
+            return v
+    for tier, v in tiers:
+        if tier == "medium" and int(v.get("width") or 0) >= max(960, min_width):
+            return v
+    tiers.sort(key=lambda tv: (int(tv[1].get("size") or 999999999), int(tv[1].get("width") or 99999)))
+    return tiers[0][1]
 
 
 def _cache_get(key: str, ttl: int = VIDEO_CACHE_TTL):
@@ -110,8 +142,8 @@ def _cache_put(key: str, payload):
         pass
 
 
-def adapter_pixabay_video(query: str, min_width: int = 640) -> tuple[list[dict], str | None]:
-    """Pixabay Video API (`film` only, safesearch=true, prefers 1080p/4K `large`, falls back to `medium`)."""
+def adapter_pixabay_video(query: str, min_width: int = 640, prefer_4k: bool = False) -> tuple[list[dict], str | None]:
+    """Pixabay Video API (`film` only, safesearch=true, smart 1080p-first tier picker!)."""
     jev_gate.load_env()
     key = os.environ.get("PIXABAY_API_KEY", "").strip()
     if not key:
@@ -129,21 +161,18 @@ def adapter_pixabay_video(query: str, min_width: int = 640) -> tuple[list[dict],
         out = []
         for hit in data.get("hits") or []:
             vids = hit.get("videos") or {}
-            chosen = None
-            for tier in ("large", "medium", "small"):
-                v = vids.get(tier) or {}
-                if v.get("url") and int(v.get("width") or 0) >= min_width:
-                    chosen = v
-                    break
+            chosen = select_pixabay_video_tier(vids, min_width=min_width, prefer_4k=prefer_4k)
             if not chosen:
                 continue
             page = str(hit.get("pageURL") or "").strip()
             if not page.startswith("https://"):
                 continue
+            tags = str(hit.get("tags") or "").strip()
             out.append({
                 "source": "pixabay_video",
                 "method": "pixabay_video",
-                "title": f"{hit.get('tags') or 'video'} (Pixabay #{hit.get('id')})".strip(),
+                "title": f"{tags or 'video'} (Pixabay #{hit.get('id')})".strip(),
+                "tags": tags,
                 "url": chosen["url"],
                 "source_page": page,
                 "width": int(chosen.get("width") or 0),
@@ -461,7 +490,7 @@ def extract_all_frames(video_path: Path, frames_dir: Path, fps: int = 24) -> int
     return len(list(frames_dir.glob("*.jpg")))
 
 
-def search_videos(query: str, mode: str = "modern", sources: list[str] | None = None, min_width: int = 640, no_cache: bool = False) -> tuple[list[dict], list[str], bool]:
+def search_videos(query: str, mode: str = "modern", sources: list[str] | None = None, min_width: int = 640, no_cache: bool = False, prefer_4k: bool = False) -> tuple[list[dict], list[str], bool]:
     if sources:
         src_list = sources
     elif mode == "archival":
@@ -471,7 +500,7 @@ def search_videos(query: str, mode: str = "modern", sources: list[str] | None = 
     else:
         src_list = ["pixabay", "pexels", "commons"]
 
-    ck = hashlib.sha256(json.dumps({"vq": query, "m": mode, "s": src_list, "mw": min_width}, sort_keys=True).encode("utf-8")).hexdigest()
+    ck = hashlib.sha256(json.dumps({"vq": query, "m": mode, "s": src_list, "mw": min_width, "p4k": prefer_4k}, sort_keys=True).encode("utf-8")).hexdigest()
     cached = None if no_cache else _cache_get(ck, VIDEO_CACHE_TTL)
     if cached is not None:
         return cached, [], True
@@ -479,7 +508,7 @@ def search_videos(query: str, mode: str = "modern", sources: list[str] | None = 
     cands, errs = [], []
     for s in src_list:
         if s == "pixabay":
-            c, e = adapter_pixabay_video(query, min_width=min_width)
+            c, e = adapter_pixabay_video(query, min_width=min_width, prefer_4k=prefer_4k)
         elif s == "pexels":
             c, e = adapter_pexels_video(query, min_width=min_width)
         elif s == "archive":
@@ -509,14 +538,15 @@ def main():
     p.add_argument("--duration", type=float, default=5.0, help="Trimmed clip duration (3..8s recommended)")
     p.add_argument("--min-width", type=int, default=640)
     p.add_argument("--narration", default="")
-    p.add_argument("--no-jev", action="store_true")
+    p.add_argument("--no-jev", action="store_true", help="Emergency bypass — stamps BYPASSED_NO_JEV in receipt (blocked by pipeline.py!)")
+    p.add_argument("--prefer-4k", action="store_true", help="Allow >1920px / >45 MB 4K downloads instead of smart 1080p-first selection")
     p.add_argument("--extract-frames", action="store_true", help="Also extract PNG/JPG frame sequence for drawVideoCover()")
     p.add_argument("--no-cache", action="store_true")
     p.add_argument("--max-try", type=int, default=4)
     args = p.parse_args()
 
     src_list = [s.strip() for s in args.sources.split(",") if s.strip()] if args.sources else None
-    cands, errs, cache_hit = search_videos(args.query, mode=args.mode, sources=src_list, min_width=args.min_width, no_cache=args.no_cache)
+    cands, errs, cache_hit = search_videos(args.query, mode=args.mode, sources=src_list, min_width=args.min_width, no_cache=args.no_cache, prefer_4k=args.prefer_4k)
 
     if not args.id:
         print(json.dumps({
@@ -541,6 +571,12 @@ def main():
             raw_p = tp / f"raw_{idx}.mp4"
             trim_p = tp / f"trim_{idx}.mp4"
             try:
+                meta_conflict = jev_gate.check_metadata_conflict(
+                    args.query, args.narration or args.query, cand.get("title", ""), cand.get("tags", ""),
+                )
+                if meta_conflict:
+                    rejected.append({"title": cand["title"][:60], "reason": f"country_mismatch:{meta_conflict['reason']}"})
+                    continue
                 _download_file(cand["url"], raw_p)
                 raw_info = probe_video(raw_p)
                 in_s = args.in_sec
@@ -554,12 +590,24 @@ def main():
                 if mdelta < 1.2:
                     rejected.append({"title": cand["title"][:50], "reason": f"static_video(motion_delta={mdelta})"})
                     continue
-                jev_res = {"mode": "skipped", "decision": "GREY_ZONE"}
-                if use_jev:
-                    jev_res = jev_gate.screen_video_frames(kfs, query=args.query, narration=args.narration or args.query)
+                if args.no_jev:
+                    print("WARN: --no-jev set — receipt will be stamped BYPASSED_NO_JEV (blocked by pipeline.py)!", file=sys.stderr)
+                    jev_res = {"mode": "bypassed", "decision": "BYPASSED_NO_JEV"}
+                elif use_jev:
+                    jev_res = jev_gate.screen_video_frames(
+                        kfs, query=args.query, narration=args.narration or args.query,
+                        source_title=cand.get("title", ""), source_tags=cand.get("tags", ""),
+                    )
                     if jev_res.get("decision") == "AUTO_REJECT":
-                        rejected.append({"title": cand["title"][:50], "reason": "jev_auto_reject", "jev_min_fit": jev_res.get("min_fit_prob")})
+                        rejected.append({
+                            "title": cand["title"][:60], "reason": "jev_auto_reject",
+                            "jev_min_fit": jev_res.get("min_fit_prob"),
+                            "jev_meta_conflict": jev_res.get("max_metadata_conflict"),
+                            "jev_min_scale": jev_res.get("min_scale_fit"),
+                        })
                         continue
+                else:
+                    jev_res = {"mode": "no_api_key", "decision": "GREY_ZONE"}
 
                 dst_mp4 = out_dir / f"{args.id}.mp4"
                 data = trim_p.read_bytes()

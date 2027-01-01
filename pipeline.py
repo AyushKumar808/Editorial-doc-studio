@@ -177,9 +177,10 @@ def transcribe(args):
 
 
 class Build:
-    def __init__(self, p, workers, mode, renderer="auto", reuse_render=False):
+    def __init__(self, p, workers, mode, renderer="auto", reuse_render=False, strict_plan=False):
         self.p, self.workers, self.mode, self.renderer = p, workers, mode, renderer
         self.reuse_render = reuse_render
+        self.strict_plan = strict_plan
         self.out = p / ".studio" / uuid.uuid4().hex
         self.out.mkdir(parents=True)
         self.qa = self.out / "qa"
@@ -222,6 +223,7 @@ class Build:
             print(f"WARN | Low free disk space: {free_gb:.2f} GB (< 1.50 GB recommended for renders)", flush=True)
         audit_p = self.p / "shot_plan_audit.json"
         plan_p = self.p / "shot_plan.json"
+        require_plan = bool(self.strict_plan or RULES.get("require_shot_plan_audit"))
         if audit_p.is_file():
             try:
                 aud = read(audit_p)
@@ -233,17 +235,29 @@ class Build:
                             overrides[str(sh.get("id"))] = True
                 unresolved = [d.get("id") for d in disputed if str(d.get("id")) not in overrides]
                 if unresolved:
-                    print(
-                        f"WARN | shot_plan_audit.json has {len(unresolved)} DISPUTED shot(s) without override_reason: "
-                        f"{', '.join(str(x) for x in unresolved[:8])} (advisory only — not blocking)",
-                        flush=True,
+                    msg = (
+                        f"shot_plan_audit.json has {len(unresolved)} DISPUTED shot(s) without override_reason: "
+                        f"{', '.join(str(x) for x in unresolved[:8])}"
                     )
+                    if require_plan:
+                        raise RuntimeError(msg)
+                    print(f"WARN | {msg} (pass --strict-plan to hard-block)", flush=True)
+            except RuntimeError:
+                raise
             except Exception as exc:
+                if require_plan:
+                    raise RuntimeError(f"Could not inspect shot_plan_audit.json ({exc})")
                 print(f"WARN | Could not inspect shot_plan_audit.json ({exc})", flush=True)
         elif plan_p.is_file():
-            print("WARN | shot_plan.json exists without shot_plan_audit.json (run jev_gate.py audit-plan; advisory only)", flush=True)
+            msg = "shot_plan.json exists without shot_plan_audit.json (run scripts/jev_gate.py audit-plan!)"
+            if require_plan:
+                raise RuntimeError(msg)
+            print(f"WARN | {msg}", flush=True)
         else:
-            print("NOTE | No shot_plan_audit.json (blind Jev critic is advisory-only unless run manually)", flush=True)
+            msg = "Missing shot_plan_audit.json — blind Jev director critic was skipped! Run jev_gate.py audit-plan before rendering."
+            if require_plan:
+                raise RuntimeError(msg)
+            print(f"WARN | {msg}", flush=True)
 
     def run(self):
         print("Evidence:", self.out, flush=True)
@@ -779,6 +793,8 @@ def main():
     parser.add_argument("--video-only", action="store_true", help="For finalize: keep ONLY final/ (video + credits + audit + verify.jpg)")
     parser.add_argument("--dry-run", action="store_true", help="For finalize: preview items and MB to remove without deleting anything")
     parser.add_argument("--allow-unapproved", action="store_true", help="For finalize: explicitly permit cleanup of READY_FOR_REVIEW (forfeits later publish.py signing)")
+    parser.add_argument("--strict-plan", action="store_true", help="Hard-block pipeline if shot_plan_audit.json is missing or has unresolved DISPUTED shots")
+    parser.add_argument("--allow-unscreened-media", action="store_true", help="Explicitly bypass BYPASSED_NO_JEV / country-mismatch asset checks (not recommended)")
     args = parser.parse_args()
     args.project = args.project.resolve()
     os.environ["EXPLAINER_PYTHON"] = PY
@@ -802,7 +818,10 @@ def main():
         transcribe(args)
         return 0
     require(not (args.project / ".studio").is_symlink(), "Unsafe .studio directory")
-    return Build(args.project, args.workers, args.action, renderer=args.renderer, reuse_render=args.reuse_render).run()
+    if args.allow_unscreened_media:
+        print("WARN | --allow-unscreened-media set: Jev bypass / country-mismatch blocks are disabled for this run!", flush=True)
+        os.environ["STUDIO_ALLOW_UNSCREENED_MEDIA"] = "1"
+    return Build(args.project, args.workers, args.action, renderer=args.renderer, reuse_render=args.reuse_render, strict_plan=args.strict_plan).run()
 
 
 if __name__ == "__main__":

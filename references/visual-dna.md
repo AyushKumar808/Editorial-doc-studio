@@ -66,4 +66,8 @@
 - **Highlighter coords:** Never guess — run `measure_highlights.py` and verify on `qa_sheet_*.jpg`.
 - **Official geography:** Always draw `DataMeet India` composite silhouette (`asia_geo.js`) ON TOP of neighbors.
 - **Human-grade anti-AI polish:** Never print license/vendor labels on screen (`PIXABAY`, `CC0`, `PD UNCREDITED`, `1080P B-ROLL` — keep credits in `CREDITS.txt`, use clean editorial context like `"CHINA · MODERN LOGISTICS"`). Vary typography/layouts instead of repeating marker strips + rotated Polaroids on every beat; annotate charts with key turning-point pins (`1978`, `1991`, `2001`); run subtle room/vinyl ambience from `0s` where fitting and consider `0.2–0.3s` audio J-cuts across hard picture cuts.
+- **Anti-lazy editorial laws (enforced by `jev_gate.py` + `editorial.py`):**
+  1. **Verification receipts ≠ screen visuals:** Do NOT spam Wikipedia screenshots to farm the `6%` pixel gate (`max_proof_screen_fraction`: `25%` default docs, up to `40%` `investigation`/`law`/`scam`).
+  2. **Never disguise wrong-country or weak-scale B-roll:** If a clip is Vietnam/Da-Nang for a China beat, or a cardboard box taping machine for `"world's largest factory"`, **replace it** — never slap a vague label like `"MODERN EXPORT TERMINAL"` on it.
+  3. **Always run `shot_plan.json` → `jev_gate.py audit-plan` & keep Jev ON:** Never pass `--no-jev` or bypass `fetch_licensed_video.py` / `media_hub.py` with scratch scripts (`BYPASSED_NO_JEV` is hard-blocked by `pipeline.py`). When `PIXABAY_API_KEY` is active, always search Pixabay for modern photos/1080p video instead of stalling on Wikimedia/LOC.
 - **Per-project quirks:** Put crop/zoom/mislabel notes (wipers, railings, mislabeled buildings) in `projects/<slug>/NOTES.md` (or manifest `note`), never here.

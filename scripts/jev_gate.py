@@ -30,6 +30,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -316,6 +317,72 @@ def _band(prob: float, pass_t: float, rej_t: float) -> str:
     return "GREY_ZONE"
 
 
+# Deterministic country/entity alias table ($0, 0ms pre-Jev & anti-bypass guard).
+# Prevents aerial/generic B-roll from a DIFFERENT country sneaking in (e.g. Vietnam port for China!).
+COUNTRY_ALIASES = {
+    "china": ("china", "chinese", "prc", "beijing", "shanghai", "shenzhen", "guangzhou", "chongqing", "tianjin", "qingdao", "ningbo", "hong kong", "macau", "sichuan", "tibet", "xinjiang"),
+    "india": ("india", "indian", "bharat", "delhi", "mumbai", "bombay", "kolkata", "calcutta", "chennai", "bengaluru", "bangalore", "hyderabad", "gujarat", "jaipur", "punjab", "kerala", "ambala", "lucknow", "varanasi"),
+    "vietnam": ("vietnam", "vietnamese", "da nang", "da-nang", "danang", "hanoi", "saigon", "ho chi minh", "haiphong", "tien sa", "tien-sa"),
+    "japan": ("japan", "japanese", "tokyo", "osaka", "kyoto", "yokohama", "hiroshima", "nagasaki"),
+    "usa": ("united states", "usa", "u.s.", "america", "american", "new york", "washington", "los angeles", "chicago", "california", "texas", "pentagon", "white house"),
+    "pakistan": ("pakistan", "pakistani", "islamabad", "karachi", "lahore", "rawalpindi", "peshawar"),
+    "russia": ("russia", "russian", "moscow", "soviet", "ussr", "st petersburg", "siberia", "kremlin"),
+    "uk": ("united kingdom", "britain", "british", "england", "london", "scotland", "wales", "manchester"),
+    "germany": ("germany", "german", "berlin", "munich", "hamburg", "frankfurt"),
+    "france": ("france", "french", "paris", "lyon", "marseille"),
+    "korea": ("south korea", "north korea", "seoul", "busan", "pyongyang", "korean"),
+    "taiwan": ("taiwan", "taiwanese", "taipei", "kaohsiung"),
+    "indonesia": ("indonesia", "indonesian", "jakarta", "bali", "surabaya"),
+    "thailand": ("thailand", "thai", "bangkok", "phuket"),
+    "singapore": ("singapore", "singaporean"),
+    "malaysia": ("malaysia", "malaysian", "kuala lumpur", "penang"),
+    "ukraine": ("ukraine", "ukrainian", "kyiv", "kiev", "kharkiv", "odesa"),
+    "israel": ("israel", "israeli", "tel aviv", "jerusalem"),
+    "iran": ("iran", "iranian", "tehran", "persian"),
+    "turkey": ("turkey", "turkish", "istanbul", "ankara"),
+    "egypt": ("egypt", "egyptian", "cairo", "suez"),
+    "brazil": ("brazil", "brazilian", "rio de janeiro", "sao paulo", "brasilia"),
+    "australia": ("australia", "australian", "sydney", "melbourne"),
+    "canada": ("canada", "canadian", "toronto", "vancouver", "ottawa"),
+    "uae": ("uae", "dubai", "abu dhabi", "emirati"),
+    "saudi": ("saudi arabia", "riyadh", "jeddah", "mecca"),
+}
+
+
+def _detect_countries(text: str) -> set[str]:
+    low = f" {(text or '').lower()} "
+    low = re.sub(r"[_\-/|,.;:()\[\]]+", " ", low)
+    found = set()
+    for canon, aliases in COUNTRY_ALIASES.items():
+        for al in aliases:
+            if re.search(rf"(?<![a-z]){re.escape(al)}(?![a-z])", low):
+                found.add(canon)
+                break
+    return found
+
+
+def check_metadata_conflict(query: str, narration: str = "", source_title: str = "", source_tags: str = "") -> dict | None:
+    """Return conflict dict when source metadata explicitly names a DIFFERENT country than requested."""
+    req_text = query or ""
+    req_c = _detect_countries(req_text)
+    if not req_c:
+        req_c = _detect_countries(narration or "")
+    if not req_c:
+        return None
+    src_c = _detect_countries(f"{source_title or ''} {source_tags or ''}")
+    if not src_c:
+        return None
+    # Safe on comparisons (e.g. 'India vs China'): conflict ONLY when source names zero requested countries!
+    if src_c & req_c:
+        return None
+    return {
+        "code": "COUNTRY_MISMATCH",
+        "requested_countries": sorted(req_c),
+        "source_countries": sorted(src_c),
+        "reason": f"Requested {sorted(req_c)} but source metadata names {sorted(src_c)}",
+    }
+
+
 def screen_photo(
     image_path: str | Path,
     query: str,
@@ -323,11 +390,31 @@ def screen_photo(
     choices: dict[str, str] | None = None,
     locate_subject: str | None = None,
     max_side: int | None = None,
+    source_title: str = "",
+    source_tags: str = "",
 ) -> dict:
     """
-    4+1 photo screening + parallel fit/quality/box in ONE Jev call.
-    Always appends a `none_or_bad` escape option to prevent forced wrong picks!
+    Universal documentary photo/frame screening (Jev 1.14 calibrated choice + 3 noul + quality + box).
+    Runs deterministic $0 country-conflict check first; passes source_title/tags to Jev state & cache!
     """
+    # Step 0: Deterministic country-conflict guard ($0, 0ms — catches Vietnam port for China instantly!)
+    if not choices and (source_title or source_tags):
+        conflict = check_metadata_conflict(query, narration, source_title, source_tags)
+        if conflict:
+            return {
+                "ok": True,
+                "mode": "deterministic_metadata_guard",
+                "model": "python_guard",
+                "decision": "AUTO_REJECT",
+                "choice": "wrong_country_or_entity",
+                "choice_confidence": 1.0,
+                "fits_prob": 0.0,
+                "metadata_conflict_prob": 1.0,
+                "visual_scale_fit_prob": 0.0,
+                "quality_score": 0.0,
+                "reason": conflict["reason"],
+            }
+
     cfg = get_config()
     if not cfg["api_key"]:
         return {
@@ -338,56 +425,75 @@ def screen_photo(
         }
     effective_max_side = max_side if max_side is not None else (MAX_SIDE if locate_subject else 768)
     asset, meta, img_sha = prepare_image_b64(image_path, max_side=effective_max_side)
-    # Deterministic state ref key for cache stability
     ref_token = "IMG_CANDIDATE_01"
     state = {
         ref_token: ref_token,
         "requested_subject": query,
         "narration_line": narration or query,
     }
+    if source_title:
+        state["source_title"] = str(source_title)[:240]
+    if source_tags:
+        state["source_tags"] = str(source_tags)[:240]
     assets = {ref_token: asset}
 
+    use_default_schema = choices is None
     criteria = dict(choices) if choices else {
-        "exact_subject": f"Clear real photograph directly depicting: {query}",
-        "contextual_scene": f"Useful real historical or editorial scene closely supporting: {query}",
-        "generic_background": "Clean real photograph usable only as a loose ambient backdrop.",
+        "exact_subject": f"Clear authentic image directly depicting the named person, place, event, object, or country: {query}",
+        "scale_or_scene_match": f"Real editorial scene matching BOTH topic/era AND real scale/dignity implied by narration: {query}",
+        "generic_ambient": "Clean neutral real footage usable only as loose atmosphere/transition (never for a named person, country, or event).",
+        "weak_or_small_scale": "Keyword-only literal match that undermines narration scale/seriousness (e.g. small cardboard taping box for 'world's largest factory', cozy office desk for national crisis, toy/stock cliche).",
+        "wrong_country_or_entity": "Depicts or is tagged in source_title/source_tags as a DIFFERENT country, city, leader, brand, or era than requested.",
         "map_chart_or_collage": "Map, diagram, chart, infographic, newspaper clipping collage, or multi-panel montage.",
     }
     criteria["none_or_bad"] = (
-        "Wrong person/event, funeral/corpse/grave when not asked, logo, stamp, coin, watermark, "
-        "blurry/corrupted image, modern meme, or unrelated photo."
+        "Watermark, logo, stock cliche, blurry/corrupted image, funeral/corpse/grave when unasked, "
+        "modern meme, cartoon/AI slop, or unrelated subject."
     )
     questions = {
         "match": {
             "type": "choice",
-            "instructions": f"Which single category best describes the image `{ref_token}` relative to `requested_subject` and `narration_line`?",
+            "instructions": f"Using BOTH pixels of `{ref_token}` AND `source_title`/`source_tags` (when present), which single category best describes `{ref_token}` for `requested_subject` and `narration_line`?",
             "criteria": criteria,
         },
         "fits_narration": {
             "type": "noul",
-            "instructions": f"Is image `{ref_token}` factually and emotionally appropriate for a serious documentary showing `narration_line` (NOT a funeral/collage/wrong era/unrelated joke)?",
+            "instructions": f"Is `{ref_token}` factually and emotionally appropriate for a serious documentary showing `narration_line` (NOT wrong era, wrong country, funeral, collage, AI slop, or unrelated joke)?",
         },
         "visual_quality": {
             "type": "score",
-            "instructions": f"Rate the editorial documentary visual quality of `{ref_token}` (sharpness, clean framing, natural photo, no clutter/watermarks).",
+            "instructions": f"Rate the editorial documentary visual quality of `{ref_token}` (sharpness, clean framing, natural authentic photography, no clutter/watermarks/overlays).",
             "criteria": [
                 "Unusable: watermarked, severely blurry, collage, logo, or broken",
-                "Poor: weak framing, distracting text overlays, or low clarity",
-                "Usable: acceptable archival or contextual photo with minor flaws",
-                "Strong: crisp, well-framed editorial documentary photograph",
-                "Hero-grade: iconic, razor-sharp, museum/magazine quality",
+                "Poor: weak framing, distracting text overlays, cheesy stock feel, or low clarity",
+                "Usable: acceptable archival or contextual footage with minor flaws",
+                "Strong: crisp, well-framed editorial documentary photograph/frame",
+                "Hero-grade: iconic, razor-sharp, museum/magazine/broadcast quality",
             ],
         },
     }
+    if use_default_schema:
+        questions["metadata_conflict"] = {
+            "type": "noul",
+            "instructions": "Do `source_title` or `source_tags` explicitly identify a DIFFERENT country, city, leader, or era than `requested_subject` (for example Vietnam/Da-Nang when China is requested)? Answer no if metadata is absent or consistent.",
+        }
+        questions["visual_scale_fit"] = {
+            "type": "noul",
+            "instructions": f"Does `{ref_token}` visually convey the real-world scale, authenticity, and seriousness implied by `narration_line` (NOT a tiny/cheesy literal keyword substitute)?",
+        }
     if locate_subject:
         questions["subject_box"] = {
             "type": "box",
             "instructions": f"Locate {locate_subject} in `{ref_token}`.",
         }
 
-    # Include query/narration/choices/locate_subject/size + image SHA in cache key (independent of UUID)
+    # Include metadata + schema v2 in cache key so verdicts NEVER ignore source_title/source_tags!
     cache_sig = json.dumps(
-        {"img_sha": img_sha, "q": query, "n": narration, "c": choices or {}, "loc": locate_subject or "", "ms": effective_max_side},
+        {
+            "v": 2, "img_sha": img_sha, "q": query, "n": narration,
+            "st": source_title[:240], "tg": source_tags[:240],
+            "c": choices or {}, "loc": locate_subject or "", "ms": effective_max_side,
+        },
         sort_keys=True, ensure_ascii=False,
     )
     res = _call_systemone(state, questions, assets=assets, has_images_or_box=True, task="screen_photo", cache_sig=cache_sig)
@@ -397,17 +503,30 @@ def screen_photo(
     ans = res["answers"]
     m = ans["match"]
     fit_p = float(ans["fits_narration"]["noul"])
+    meta_conf_p = float(ans["metadata_conflict"]["noul"]) if "metadata_conflict" in ans else 0.0
+    scale_p = float(ans["visual_scale_fit"]["noul"]) if "visual_scale_fit" in ans else fit_p
     qual = float(ans["visual_quality"]["score"])
     pick = m["choice"]
     pick_conf = float(m["confidence"])
 
-    # Combine match + fit safety into strict 3-band decision.
-    # Keep vintage/archival photos out of AUTO_REJECT when Jev identifies the right subject (send low-quality matches to GREY_ZONE!).
-    if (pick == "none_or_bad" and pick_conf >= cfg["pass_thresh"]) or fit_p <= cfg["reject_thresh"] or qual < 0.7:
+    # Strict universal 3-band decision (NEVER silently auto-pass weak scale or country conflicts!)
+    reject_choices = {"none_or_bad", "map_chart_or_collage", "wrong_country_or_entity", "weak_or_small_scale"}
+    if (
+        (pick in reject_choices and pick_conf >= cfg["pass_thresh"])
+        or fit_p <= cfg["reject_thresh"]
+        or meta_conf_p >= 0.65
+        or (use_default_schema and scale_p <= 0.35)
+        or qual < 0.7
+    ):
         decision = "AUTO_REJECT"
-    elif pick == "map_chart_or_collage" and pick_conf >= cfg["pass_thresh"]:
-        decision = "AUTO_REJECT"
-    elif pick != "none_or_bad" and fit_p >= cfg["pass_thresh"] and qual >= 2.0:
+    elif (
+        pick not in reject_choices
+        and (not use_default_schema or pick in ("exact_subject", "scale_or_scene_match"))
+        and fit_p >= cfg["pass_thresh"]
+        and meta_conf_p <= 0.25
+        and (not use_default_schema or scale_p >= 0.65)
+        and qual >= 2.0
+    ):
         decision = "AUTO_PASS"
     else:
         decision = "GREY_ZONE"
@@ -420,6 +539,8 @@ def screen_photo(
         "choice": pick,
         "choice_confidence": round(pick_conf, 3),
         "fits_prob": round(fit_p, 3),
+        "metadata_conflict_prob": round(meta_conf_p, 3),
+        "visual_scale_fit_prob": round(scale_p, 3),
         "quality_score": round(qual, 2),
         "usage": res.get("usage", {}),
     }
@@ -612,14 +733,25 @@ def screen_video_frames(
     query: str,
     narration: str = "",
     max_side: int = 768,
+    source_title: str = "",
+    source_tags: str = "",
 ) -> dict:
     """
-    Screen 3 extracted video keyframes (15%, 50%, 85%) via Jev 1.14 at lightweight `max_side=768`.
+    Screen 3 extracted video keyframes (15%, 50%, 85%) via Jev 1.14 + deterministic metadata guard.
     Strict clip-level rule:
-      - ANY frame AUTO_REJECT -> whole clip AUTO_REJECT (catches mid-clip watermark/wrong scene/cartoon)
-      - ALL frames AUTO_PASS  -> whole clip AUTO_PASS
-      - Otherwise             -> GREY_ZONE (review 3-frame contact strip!)
+      - Country conflict in metadata -> instant AUTO_REJECT ($0, 0ms)
+      - ANY frame AUTO_REJECT        -> whole clip AUTO_REJECT (catches watermark/weak scale/wrong scene)
+      - ALL frames AUTO_PASS         -> whole clip AUTO_PASS
+      - Otherwise                    -> GREY_ZONE (review 3-frame contact strip!)
     """
+    if source_title or source_tags:
+        conflict = check_metadata_conflict(query, narration, source_title, source_tags)
+        if conflict:
+            return {
+                "ok": True, "mode": "deterministic_metadata_guard", "decision": "AUTO_REJECT",
+                "min_fit_prob": 0.0, "max_metadata_conflict": 1.0, "min_scale_fit": 0.0,
+                "avg_quality": 0.0, "reason": conflict["reason"], "frames": [],
+            }
     cfg = get_config()
     if not cfg["api_key"]:
         return {"ok": False, "mode": "fallback_no_key", "decision": "GREY_ZONE", "frames": []}
@@ -632,6 +764,8 @@ def screen_video_frames(
             query=query,
             narration=narration or query,
             max_side=max_side,
+            source_title=source_title,
+            source_tags=source_tags,
         )
         r["frame"] = Path(fp).name
         frame_results.append(r)
@@ -644,11 +778,15 @@ def screen_video_frames(
         final_dec = "GREY_ZONE"
     scores = [float(r["quality_score"]) for r in frame_results if "quality_score" in r]
     fits = [float(r["fits_prob"]) for r in frame_results if "fits_prob" in r]
+    meta_c = [float(r["metadata_conflict_prob"]) for r in frame_results if "metadata_conflict_prob" in r]
+    scales = [float(r["visual_scale_fit_prob"]) for r in frame_results if "visual_scale_fit_prob" in r]
     return {
         "ok": all(r.get("ok") for r in frame_results),
         "mode": frame_results[0].get("mode", "jev_live"),
         "decision": final_dec,
         "min_fit_prob": round(min(fits), 3) if fits else 0.0,
+        "max_metadata_conflict": round(max(meta_c), 3) if meta_c else 0.0,
+        "min_scale_fit": round(min(scales), 3) if scales else 0.0,
         "avg_quality": round(sum(scores) / len(scores), 2) if scores else 0.0,
         "frames": frame_results,
     }

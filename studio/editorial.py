@@ -3,6 +3,7 @@
 from collections import Counter
 import json
 import math
+import os
 import re
 from urllib.parse import urlsplit
 
@@ -482,6 +483,28 @@ def assets_gate(p, metrics):
         )
         origins[source] = hashes[a["sha256"]] = k
         require(counts[k] <= RULES["max_shots_per_source"], f"{k}: reused in {counts[k]} shots")
+        # Anti-bypass media integrity check (catches --no-jev bypasses & wrong-country metadata like vid_china_port=Vietnam!)
+        if a["kind"] in ("photo", "video"):
+            allow_unscreened = os.environ.get("STUDIO_ALLOW_UNSCREENED_MEDIA") == "1"
+            rec_data = receipt(p, k)
+            jv = rec_data.get("jev") if isinstance(rec_data.get("jev"), dict) else None
+            jv_dec = str((jv or {}).get("decision") or "").upper()
+            if jv_dec in ("BYPASSED_NO_JEV", "AUTO_REJECT", "COUNTRY_MISMATCH") and not allow_unscreened:
+                require(False, f"{k}: blocked media screening status '{jv_dec}' (re-fetch with Jev enabled!)")
+            elif not jv:
+                print(f"WARN | {k} ({a['kind']}): receipt lacks Jev screening verdict (legacy or external download)", flush=True)
+            if not allow_unscreened:
+                import sys as _sys
+                _scripts = str(ROOT / "scripts")
+                if _scripts not in _sys.path:
+                    _sys.path.insert(0, _scripts)
+                try:
+                    import jev_gate as _jg
+                    mc = _jg.check_metadata_conflict(k.replace("_", " "), "", rec_data.get("title", ""), rec_data.get("tags", ""))
+                    if mc:
+                        require(False, f"{k}: {mc['reason']} (replace clip — never hide mismatch with vague labels!)")
+                except ImportError:
+                    pass
     metrics["media"] = {
         k: dict(kind=media[k]["kind"], sha256=media[k]["sha256"], shots=n) for k, n in counts.items()
     }
@@ -489,7 +512,7 @@ def assets_gate(p, metrics):
 
 
 def coverage(p, shots, media, metrics):
-    dur = real = ai = 0
+    dur = real = ai = proof_time = video_time = photo_time = chart_map_time = 0
     pages = set()
     stats = {}
     for s in shots:
@@ -503,6 +526,14 @@ def coverage(p, shots, media, metrics):
             real += dt
         if "ai" in kinds:
             ai += dt
+        if s["kind"] == "screenshot" or "screenshot" in kinds:
+            proof_time += dt
+        if s["kind"] == "video" or "video" in kinds:
+            video_time += dt
+        elif s["kind"] in ("photo", "split_photo") or "photo" in kinds:
+            photo_time += dt
+        elif s["kind"] in ("map", "chart"):
+            chart_map_time += dt
         if "screenshot" in kinds:
             require(s["kind"] == "screenshot", "Mark proof shots as screenshot for reading-time gate")
             pages.update(k for k in ids if media[k]["kind"] == "screenshot")
@@ -513,11 +544,42 @@ def coverage(p, shots, media, metrics):
         if s["kind"] == "video":
             require("video" in kinds, "Video shot requires verified video provenance")
         stats[s["chapter"]] = stats.get(s["chapter"], 0) + sourced
-    metrics.update(real_fraction=real / dur, ai_fraction=ai / dur, proof_pages=len(pages))
+    spine_p = p / "storyboard_spine.json"
+    genre = str((read(spine_p) if spine_p.is_file() else {}).get("genre") or "documentary").strip().lower()
+    proof_cap = float((RULES.get("genre_proof_caps") or {}).get(genre, RULES.get("max_proof_screen_fraction", 0.25)))
+    vid_target = float((RULES.get("genre_video_targets") or {}).get(genre, 0.18))
+    proof_frac = proof_time / dur
+    vid_frac = video_time / dur
+    metrics.update(
+        real_fraction=real / dur,
+        ai_fraction=ai / dur,
+        proof_pages=len(pages),
+        proof_fraction=round(proof_frac, 4),
+        video_fraction=round(vid_frac, 4),
+        photo_fraction=round(photo_time / dur, 4),
+        chart_map_fraction=round(chart_map_time / dur, 4),
+        genre=genre,
+    )
     require(
         real / dur >= RULES["min_real_screen_fraction"], f"Only {real / dur:.1%} sourced screen time"
     )
     require(ai / dur <= RULES["max_ai_screen_fraction"], f"AI screen time {ai / dur:.1%} exceeds cap")
+    if proof_frac > proof_cap + 1e-6:
+        msg = (
+            f"Proof screenshot spam: {proof_frac:.1%} exceeds max {proof_cap:.0%} for genre='{genre}' "
+            f"(fetch real photos/videos/charts instead of reusing verification screenshots!)"
+        )
+        if dur >= 30.0:
+            require(False, msg)
+        print(f"WARN | {msg}", flush=True)
+    elif proof_frac > max(0.18, proof_cap - 0.07):
+        print(f"WARN | High proof screenshot share: {proof_frac:.1%} (target <= {max(0.18, proof_cap - 0.07):.0%} for balanced cinema)", flush=True)
+    if dur >= 30.0 and vid_frac < vid_target - 1e-6:
+        print(
+            f"WARN | Low moving video B-roll: {vid_frac:.1%} (soft target >= {vid_target:.0%} for genre='{genre}'; "
+            f"only add relevant crisp 1080p clips — never force filler!)",
+            flush=True,
+        )
     for ch in chapters(p):
         floor = MODES[ch["mode"]]["min_media_pm"] * (ch["end"] - ch["start"]) / 60
         require(

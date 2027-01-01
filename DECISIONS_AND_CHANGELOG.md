@@ -900,3 +900,34 @@
 - **Verified & DO NOT:**
   - **Verified by real ear listening (`narration.wav` + 3-track arc vs Dhruv Rathee reference):** Final `master_universal_mix.wav` (`-14.3 LUFS / -2.1 dBTP` via `vendor/real-sfx/scripts/mix.py`) auto-normalized `bgm_tension` (`+0.7 dB`), `bgm_somber` (`+8.2 dB`), and `bgm_drive` (`+0.2 dB`), moved `mid` `13.8% -> 18.5%` (ref `19.0%`), `sib` `1.2% -> 0.4%` (ref `0.5%`), `sub` `2.4% -> 8.0%`, `body` `77.7% -> 72.0%`, cleanly kept `floor_db=-59.98 dB` (zero false denoise!), blocked mid-word `55.2s` cut, and sounded balanced end-to-end by ear.
   - **DO NOT** insert pure `0.000` digital silence inside `pace_voice.py`, **DO NOT** bake SFX directly into `narration.wav`, **DO NOT** put `SPECTRAL_GUARDS` after generic ambient `setdefault("lowpass", 4500)`, and **DO NOT** choke `impact_*` back up to `highpass=220` Hz.
+
+
+---
+
+## 47. Anti-Bypass Jev 1.14 Universal Guardrails, 1080p-First Video Picker & Genre-Aware Proof/Video Balance
+
+- **Problem kya aa rhi thi (proven on real `projects/india-china-v4` run):**
+  1. `production_rules.json` required `proof_pages_per_minute: 2` minimum but had **zero `max_proof_screen_fraction` cap** -> AI reused Wikipedia verification screenshots for **`26%` of the 60s hook** (`5/16` assets) just to farm the `6%` pixel gate!
+  2. `jev_gate.py`'s `screen_photo()`/`screen_video_frames()` sent **only raw `768px` pixels** (`requested_subject` + `narration_line`), NEVER `source_title` or `source_tags`, and lumped unrelated flaws into one muddy `none_or_bad` bucket -> **`vid_china_port`** (whose Pixabay title literally read `"Vietnam, Da-Nang, Tien-Sa-Port"`) and **`vid_factory`** (a small `"cardboard box taping machine"` for `"world's largest factory"`) slipped through without country/scale rejection!
+  3. `fetch_licensed_video.py` always picked `large` (`4K`, `60–98 MB`) first even for `1080p` output, stalling slow networks and tempting agents to write scratch bypass scripts (skipping Jev 3-frame screening!). Receipts did not stamp `BYPASSED_NO_JEV` when `--no-jev` was passed.
+  4. `pipeline.py` printed only a silent `NOTE` when `shot_plan_audit.json` was missing, letting agents skip the blind director critic completely.
+- **Kya kiya:**
+  - **`scripts/jev_gate.py`:**
+    - Added deterministic `$0`, `0ms` **`check_metadata_conflict()`** (`COUNTRY_ALIASES`, safe on comparisons like `"India vs China"` — blocks when source metadata explicitly names a *different* country than requested!).
+    - Upgraded **`screen_photo()` & `screen_video_frames()`** to pass `source_title` & `source_tags` in both Jev `state` AND `cache_sig` (schema `v2`), added universal mutually exclusive `choice` options (`exact_subject`, `scale_or_scene_match`, `generic_ambient`, `weak_or_small_scale`, `wrong_country_or_entity`, `map_chart_or_collage`, `none_or_bad`), and added **3 calibrated `noul` checks** (`fits_narration`, `metadata_conflict`, `visual_scale_fit`). `AUTO_PASS` strictly requires `exact_subject`/`scale_or_scene_match` + `fits >= 0.70` + `metadata_conflict <= 0.25` + `visual_scale_fit >= 0.65` + `quality >= 2.0`.
+  - **`scripts/fetch_licensed_video.py`:** Added **`select_pixabay_video_tier()`** (crisp `1080p`-first `<= 45 MB`, skips bloated `4K` unless `--prefer-4k`), `2`-attempt download retry, pre-download `$0` country-conflict skip, `source_title`/`source_tags` forwarding to Jev, and explicit **`BYPASSED_NO_JEV`** receipt stamping when `--no-jev` is passed.
+  - **`scripts/media_hub.py`:** Added `tags` from Pixabay photos, `$0` pre-download country-conflict filter, `source_title`/`source_tags` forwarding to Jev, and full `jev` verdict summary saved inside `.receipt.json`.
+  - **`production_rules.json` & `studio/editorial.py`:** Added genre-aware **`max_proof_screen_fraction`** (`0.25` default; `0.32` `policy`; `0.40` `investigation`/`law`/`scam`; hard-enforced when `duration >= 30s`, `WARN` on shorter tests) and soft **`genre_video_targets`** (`WARN` only — never forces irrelevant stock on history/law docs!). Added `assets_gate()` hard blocks on `BYPASSED_NO_JEV` / `AUTO_REJECT` / `COUNTRY_MISMATCH` and deterministic `asset_id`-vs-`title` conflict detection (catches `vid_china_port` = Vietnam even on scratch-bypassed files!).
+  - **`pipeline.py`:** Upgraded missing/unresolved `shot_plan_audit.json` to loud **`WARN`**, added **`--strict-plan`** hard-block flag and explicit **`--allow-unscreened-media`** escape hatch.
+  - **`references/visual-dna.md` & `scripts/pack_worker_brief.py`:** Documented the 3 anti-lazy editorial laws (receipts ≠ screen visuals; never disguise wrong-country/weak-scale B-roll; always run `audit-plan` & keep Jev ON).
+  - **`tests/test_jev_guardrails.py` (new):** 5 targeted unit tests covering country mismatch, `$0` pre-API guard, `1080p`-first video selection, `assets_gate` anti-bypass, and genre-aware proof caps.
+- **Kyun kiya:**
+  - Closes both the AI shortcut trap AND Jev's blind metadata gap across every documentary genre without hurting video quality (no forced junk stock on history/law, crisp `1080p` instead of slow `4K` stalls, sharp calibrated choices matching Jev's classifier architecture).
+- **Iteration Trail:**
+  1. Initial test run caught missing `import re` in `scripts/jev_gate.py` -> fixed immediately (also updated `test_jev_guardrails.py` to use `2` distinct proof pages for `40s` and mock `verify_asset` so the `assets_gate` test reached the anti-bypass/country checks cleanly).
+- **Verified & DO NOT:**
+  - Verified live against real `projects/india-china-v4` bad clips:
+    - **`vid_china_port`** (`Vietnam, Da-Nang, Tien-Sa-Port`) -> **INSTANT `$0` `COUNTRY_MISMATCH`** (`Requested ['china'] but source metadata names ['vietnam']`).
+    - **`vid_factory`** (cardboard taping machine) -> **LIVE `jev-1.14.0` `AUTO_REJECT`** (**3/3 frames** unanimously picked **`weak_or_small_scale`**, `visual_scale_fit = 0.41 / 0.31 / 0.27` — whereas old `fits_prob` alone was **`0.70`**!).
+  - Verified `py_compile`, `test_jev_guardrails.py` (`5/5 PASS`), full `unittest discover -s tests`, and `smoke_test_e2e.py`.
+  - **DO NOT** pass `--no-jev` in production, **DO NOT** remove `source_title`/`source_tags` from Jev `cache_sig`, **DO NOT** hard-block `min_video_fraction` globally on `history`/`law` docs, and **DO NOT** cover up wrong-country B-roll with vague labels.

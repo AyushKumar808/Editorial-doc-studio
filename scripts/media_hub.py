@@ -375,6 +375,7 @@ def adapter_pixabay_photo(query: str, min_width: int = 500, aspect: str | None =
             out.append({
                 "source": "pixabay",
                 "title": f"{tags} (Pixabay #{hit.get('id')})".strip(),
+                "tags": tags,
                 "url": img_url,
                 "source_page": page,
                 "w": int(hit.get("imageWidth") or hit.get("webformatWidth") or 0),
@@ -626,11 +627,19 @@ def search_photos(
     if want_jev and ranked:
         with tempfile.TemporaryDirectory() as td:
             for idx, c in enumerate(ranked[: max(limit * 2, 10)]):
+                # Deterministic $0 pre-screen country mismatch guard before downloading!
+                mc = jev_gate.check_metadata_conflict(query, narration or query, c.get("title", ""), c.get("tags", ""))
+                if mc:
+                    jev_rejected += 1
+                    continue
                 try:
                     raw = fla._http_get(c["url"], timeout=15)
                     tmp_p = Path(td) / f"cand_{idx}.jpg"
                     tmp_p.write_bytes(raw)
-                    jv = jev_gate.screen_photo(tmp_p, query=query, narration=narration or query, locate_subject=locate_subject)
+                    jv = jev_gate.screen_photo(
+                        tmp_p, query=query, narration=narration or query, locate_subject=locate_subject,
+                        source_title=c.get("title", ""), source_tags=c.get("tags", ""),
+                    )
                     c["jev"] = jv
                     if jv.get("decision") == "AUTO_REJECT":
                         jev_rejected += 1
@@ -725,6 +734,7 @@ def download_photo_with_receipt(
     min_width: int = 500,
     aspect: str | None = None,
     pick_index: int = 0,
+    use_jev: bool | None = None,
 ) -> dict:
     """Download the chosen candidate into <out_dir>/<id>.<ext> and emit verified .receipt.json + .asset.json."""
     if not re.fullmatch(r"[A-Za-z0-9_-]+", asset_id):
@@ -774,9 +784,22 @@ def download_photo_with_receipt(
                 "download_url": url,
                 "sha256": sha,
             }
-            if cand.get("jev", {}).get("subject_box"):
-                entry["subject_box"] = cand["jev"]["subject_box"]
-            rec = {"method": method, **entry}
+            if cand.get("jev"):
+                jv = cand["jev"]
+                if jv.get("subject_box"):
+                    entry["subject_box"] = jv["subject_box"]
+                rec_jev = {
+                    "decision": jv.get("decision", "GREY_ZONE"),
+                    "mode": jv.get("mode", ""),
+                    "choice": jv.get("choice", ""),
+                    "fits_prob": jv.get("fits_prob"),
+                    "metadata_conflict_prob": jv.get("metadata_conflict_prob"),
+                    "visual_scale_fit_prob": jv.get("visual_scale_fit_prob"),
+                    "quality_score": jv.get("quality_score"),
+                }
+            else:
+                rec_jev = {"decision": "BYPASSED_NO_JEV" if use_jev is False else "GREY_ZONE", "mode": "bypassed" if use_jev is False else "no_jev_data"}
+            rec = {"method": method, **entry, "jev": rec_jev}
             (out_dir / f"{asset_id}.receipt.json").write_text(json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             (out_dir / f"{asset_id}.asset.json").write_text(json.dumps(entry, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             return {"ok": True, "asset": entry, "method": method, "rejected_during_download": errors}
@@ -850,6 +873,7 @@ def main():
                 min_width=args.min_width,
                 aspect=args.aspect,
                 pick_index=args.pick,
+                use_jev=use_jev,
             )
             res["download"] = dl
             if not dl["ok"]:
