@@ -26,6 +26,16 @@ INSTITUTIONAL_PD_HOSTS = (
     "www.si.edu",
     "si.edu",
     "archive.org",
+    "images.nasa.gov",
+    "www.nasa.gov",
+    "nasa.gov",
+)
+DATA_API_HOSTS = (
+    "api.worldbank.org",
+    "ourworldindata.org",
+    "www.imf.org",
+    "api.data.gov.in",
+    "api.stlouisfed.org",
 )
 _PD_LIC_RE = re.compile(
     r"^(?:public[\s-]*domain(?:\s*mark)?|pd(?:-old(?:-\d+)?|-US(?:-expired|-Gov)?|-China|-India)?|cc0(?:\s*1\.0)?|cc-zero)$",
@@ -33,15 +43,22 @@ _PD_LIC_RE = re.compile(
 )
 
 
+def host_matches(host, domain):
+    """Strict domain match: exact host or genuine subdomain (blocks evilpixabay.com!)."""
+    h = (host or "").lower().rstrip(".")
+    d = (domain or "").lower().rstrip(".")
+    return bool(h and d) and (h == d or h.endswith("." + d))
+
+
 def is_institutional_pd(a):
-    """Allow uncredited photographer ONLY for verified Public Domain/CC0 photos from trusted archives."""
-    if not isinstance(a, dict) or a.get("kind") != "photo":
+    """Allow uncredited creator ONLY for verified Public Domain/CC0 photos/videos from trusted archives."""
+    if not isinstance(a, dict) or a.get("kind") not in ("photo", "video"):
         return False
     lic = (a.get("license") or "").strip()
     if not _PD_LIC_RE.fullmatch(lic):
         return False
     host = (urlsplit(a.get("source_page") or "").hostname or "").lower()
-    return host in INSTITUTIONAL_PD_HOSTS
+    return any(host_matches(host, d) for d in INSTITUTIONAL_PD_HOSTS)
 
 
 def _valid_artist(a):
@@ -49,7 +66,7 @@ def _valid_artist(a):
     if re.search(r"\b(?:uncredited|unknown|anonymous)\b", art, re.I):
         return is_institutional_pd(a) and bool(
             re.fullmatch(
-                r"Archival Public Domain \(photographer uncredited\)|unknown(?:\s+author)?|anonymous",
+                r"Archival Public Domain \((?:photographer )?uncredited\)|unknown(?:\s+author)?|anonymous",
                 art,
                 re.I,
             )
@@ -147,13 +164,66 @@ def receipt(p, aid):
     rec = read(p / "assets" / (safe_id(aid) + ".receipt.json"))
     require(rec["id"] == aid and https(rec["source_page"]), f"{aid}: invalid source")
     name = rec["file"]
-    allowed_ext = r"\.mp4" if rec.get("kind") == "video" else r"\.(?:jpg|jpeg|png|webp)"
+    kind = rec.get("kind")
+    if kind == "video":
+        allowed_ext = r"\.mp4"
+    elif kind == "data":
+        allowed_ext = r"\.json"
+    else:
+        allowed_ext = r"\.(?:jpg|jpeg|png|webp)"
     require(
         re.fullmatch(re.escape(aid) + allowed_ext, name, re.I),
         f"{aid}: invalid filename",
     )
     require(rec["sha256"] == digest(p / "assets" / name), f"{aid}: source hash mismatch")
     return rec
+
+
+def data_api_evidence_blob(rec, data_doc):
+    """Canonical searchable text for verifying facts against a fetched data_api JSON dataset."""
+    parts = [
+        str(rec.get("source") or ""),
+        str(rec.get("indicator") or ""),
+        str(data_doc.get("label") or ""),
+    ]
+    series = data_doc.get("series") or {}
+    for code, pts in sorted(series.items()):
+        for pt in pts or []:
+            if isinstance(pt, list) and len(pt) == 2:
+                parts.append(f"{code} {pt[0]} = {pt[1]}")
+    return " | ".join(parts)
+
+
+def verify_data_api_quote(rec, data_doc, quote):
+    """Require evidence_quote to reference an exact verified data point (or metadata+value) in data_doc."""
+    series = data_doc.get("series") or {}
+    require(isinstance(series, dict) and bool(series), f"{rec['id']}: empty data_api series")
+    q_norm = norm(quote)
+    require(len(q_norm) >= 4, f"{rec['id']}: evidence_quote too short")
+    # Strict pair verification: parse "CODE YEAR [=] VALUE" tokens when present, or exact canonical substring.
+    blob = norm(data_api_evidence_blob(rec, data_doc))
+    if q_norm in blob:
+        # Must include at least one numeric datum (year or value) so bare "worldbank" cannot pass!
+        return bool(re.search(r"\d", quote))
+    # Also allow compact multi-point quotes formatted like "IND 2023=3549918918709.61; CHN 2023=17794781986094.1"
+    pairs = re.findall(r"([A-Za-z0-9_.\s-]{2,20})\s+(\d{4})\s*[:=]\s*(-?\d+(?:\.\d+)?)", quote)
+    if pairs:
+        for raw_code, yr_s, val_s in pairs:
+            code = raw_code.strip().upper()
+            yr = int(yr_s)
+            val = float(val_s)
+            matched = False
+            for k, pts in series.items():
+                if k.upper() == code and any(
+                    isinstance(pt, list) and len(pt) == 2 and int(pt[0]) == yr and abs(float(pt[1]) - val) <= max(1e-4, abs(float(pt[1])) * 1e-6)
+                    for pt in pts
+                ):
+                    matched = True
+                    break
+            if not matched:
+                return False
+        return True
+    return False
 
 
 def research_gate(p, metrics):
@@ -206,12 +276,31 @@ def research_gate(p, metrics):
                 problems.append(f"{fid}: missing source_id/evidence_quote")
                 continue
             rec = receipt(p, row["source_id"])
-            require(
-                rec["method"] in ("browser", "pdf_proof")
-                and len(norm(row["evidence_quote"])) >= 8
-                and norm(row["evidence_quote"]) in norm(rec["text"]),
-                f"{fid}: quote not in captured source",
-            )
+            if rec["method"] == "data_api":
+                dl_host = (urlsplit(rec.get("download_url") or "").hostname or "").lower()
+                require(
+                    rec.get("kind") == "data"
+                    and https(rec.get("download_url"))
+                    and any(host_matches(dl_host, d) for d in DATA_API_HOSTS),
+                    f"{fid}: unverified data_api source",
+                )
+                data_doc = read(p / "assets" / rec["file"])
+                require(
+                    data_doc.get("source") == rec.get("source")
+                    and data_doc.get("indicator") == rec.get("indicator"),
+                    f"{fid}: data_api file differs from receipt",
+                )
+                require(
+                    verify_data_api_quote(rec, data_doc, row["evidence_quote"]),
+                    f"{fid}: evidence_quote not verified against data_api series",
+                )
+            else:
+                require(
+                    rec["method"] in ("browser", "pdf_proof")
+                    and len(norm(row["evidence_quote"])) >= 8
+                    and norm(row["evidence_quote"]) in norm(rec["text"]),
+                    f"{fid}: quote not in captured source",
+                )
             nums = _extract_all_numbers(row["raw_quote"])
             missing = nums - _extract_all_numbers(row["evidence_quote"])
             if missing:
@@ -309,12 +398,17 @@ def verify_asset(p, a):
             and url.path.rstrip("/") == f"/licenses/{slug}/{lic[-3:]}",
             f"{aid}: wrong license URL",
         )
+    src_host_check = (urlsplit(a.get("source_page", "")).hostname or "").lower()
+    dl_host_check = (urlsplit(a.get("download_url", "")).hostname or "").lower()
     if lic.lower() == "pixabay content license":
-        require((urlsplit(a.get("source_page", "")).hostname or "").lower().endswith("pixabay.com"), f"{aid}: Pixabay license requires pixabay.com source_page")
+        require(host_matches(src_host_check, "pixabay.com"), f"{aid}: Pixabay license requires pixabay.com source_page")
+        require(host_matches(dl_host_check, "pixabay.com"), f"{aid}: Pixabay license requires pixabay.com download_url")
     elif lic.lower() == "pexels license":
-        require((urlsplit(a.get("source_page", "")).hostname or "").lower().endswith("pexels.com"), f"{aid}: Pexels license requires pexels.com source_page")
+        require(host_matches(src_host_check, "pexels.com"), f"{aid}: Pexels license requires pexels.com source_page")
+        require(host_matches(dl_host_check, "pexels.com"), f"{aid}: Pexels license requires pexels.com download_url")
     elif lic.lower() == "unsplash license":
-        require((urlsplit(a.get("source_page", "")).hostname or "").lower().endswith("unsplash.com"), f"{aid}: Unsplash license requires unsplash.com source_page")
+        require(host_matches(src_host_check, "unsplash.com"), f"{aid}: Unsplash license requires unsplash.com source_page")
+        require(host_matches(dl_host_check, "unsplash.com"), f"{aid}: Unsplash license requires unsplash.com download_url")
     if kind == "photo":
         src_host = (urlsplit(rec["source_page"]).hostname or "").lower()
         dl_host = (urlsplit(rec["download_url"]).hostname or "").lower()
@@ -325,10 +419,14 @@ def verify_asset(p, a):
         )
         valid_inst = (
             rec["method"] in ("loc", "archive_pd")
-            and src_host in INSTITUTIONAL_PD_HOSTS
+            and any(host_matches(src_host, d) for d in INSTITUTIONAL_PD_HOSTS)
             and is_institutional_pd(a)
         )
-        valid_stock = rec.get("method") in ("pixabay", "pexels", "unsplash") and src_host.endswith(("pixabay.com", "pexels.com", "unsplash.com"))
+        valid_stock = (
+            (rec.get("method") == "pixabay" and host_matches(src_host, "pixabay.com") and host_matches(dl_host, "pixabay.com") and lic.lower() == "pixabay content license")
+            or (rec.get("method") == "pexels" and host_matches(src_host, "pexels.com") and host_matches(dl_host, "pexels.com") and lic.lower() == "pexels license")
+            or (rec.get("method") == "unsplash" and host_matches(src_host, "unsplash.com") and host_matches(dl_host, "unsplash.com") and lic.lower() == "unsplash license")
+        )
         require(
             (valid_commons or valid_inst or valid_stock)
             and https(rec["download_url"])
@@ -336,9 +434,17 @@ def verify_asset(p, a):
             f"{aid}: photo lacks verified archival/stock download evidence",
         )
     elif kind == "video":
-        valid_methods = ("pixabay_video", "pexels_video", "archive_pd", "commons_video", "nasa_pd")
+        src_host = (urlsplit(rec["source_page"]).hostname or "").lower()
+        dl_host = (urlsplit(rec.get("download_url", "")).hostname or "").lower()
+        method_ok = (
+            (rec.get("method") == "pixabay_video" and host_matches(src_host, "pixabay.com") and host_matches(dl_host, "pixabay.com") and lic.lower() == "pixabay content license")
+            or (rec.get("method") == "pexels_video" and host_matches(src_host, "pexels.com") and host_matches(dl_host, "pexels.com") and lic.lower() == "pexels license")
+            or (rec.get("method") == "archive_pd" and host_matches(src_host, "archive.org") and host_matches(dl_host, "archive.org"))
+            or (rec.get("method") == "commons_video" and src_host == "commons.wikimedia.org" and dl_host in ("upload.wikimedia.org", "thumb.wikimedia.org"))
+            or (rec.get("method") == "nasa_pd" and host_matches(src_host, "nasa.gov") and host_matches(dl_host, "nasa.gov"))
+        )
         require(
-            rec.get("method") in valid_methods and https(rec.get("download_url", "")) and a.get("download_url") == rec.get("download_url"),
+            method_ok and https(rec.get("download_url", "")) and a.get("download_url") == rec.get("download_url"),
             f"{aid}: video lacks verified commercial-safe download evidence",
         )
         require(number(rec.get("motion_delta", 0)) >= 1.2, f"{aid}: video failed anti-fake motion check (delta < 1.2)")

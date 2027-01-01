@@ -786,3 +786,31 @@
 - **Verified & DO NOT:**
   - Verified sequential section order (`## 0`..`## 7`) and pushed straight to `origin/v4_Ayush` (`main` untouched at `f422815`, `v3` untouched at `cea3265`).
   - **DO NOT** push to `main` or `v3` unless explicitly instructed by the user.
+
+
+---
+
+## 43. P0 Wiring, Security & Portability Sprint (`data_api`, Stock Recheck, PD Video, Project-Local SFX, Chrome Video Fallback, Git Cleanliness)
+
+- **Problem kya aa rhi thi:**
+  1. `fetch_data.py` (`method: "data_api"`) was not accepted by `studio/editorial.py` `research_gate()` or `studio/sources.py` `live()` (API URLs were routed to browser screenshot capture).
+  2. `studio/sources.py` `recheck_photo()` fell through to Wikimedia Commons for `pixabay`/`pexels`/`unsplash` photos, and `media_hub.py` had no download + `.receipt.json` writer (dead URLs in Jev mode also slipped through as `GREY_ZONE`).
+  3. `studio/editorial.py` `is_institutional_pd()` blocked `kind == "video"`, and `fetch_licensed_video.py` wrote `"Archival Public Domain (uncredited)"`, which failed `_valid_artist()`.
+  4. The 80/20 project-local SFX workflow (`"file": "assets/sfx/..."`) broke in `build_timeline.py` (`ALLOWED_SFX_KEYS`), `validate_chapter.py`, `timeline_to_cues.py`, `mix_real_audio.py`, and `pipeline.py` `credits()`.
+  5. `scripts/render_parallel.mjs` (Chrome fallback) ignored `.mp4` in `computeProjectHash()` and never populated `window.__STUDIO_VIDEO_FRAMES__`.
+  6. Security/integrity gaps: `.endswith("pixabay.com")` allowed spoofed domains like `evilpixabay.com`; `sources.py` trusted local `receipt.motion_delta` instead of re-measuring `.mp4`; `tool_hash()` skipped `.ttf` fonts; `pipeline.py finalize` allowed deleting `.studio/` on `READY_FOR_REVIEW` (forfeiting `publish.py` signing); `capture_pdf_proof.py` defaulted `--license` to `"Public domain"`, lacked DNS `is_global` SSRF check, and used ASCII-only page-pick regex.
+  7. Portability/hygiene: `vendor/real-sfx/{config.json,library_index.json}` remained tracked & dirty in git, `requirements.txt` and `doctor.py` required `openai-whisper` instead of `faster-whisper`, `generate_credits.py` omitted SFX `source_url` in `CREDITS.txt`, `build_timeline.py` wrote `timeline_master.json` before appending `reg_warns`/VO-mismatch warnings, and 4 files retained stale `skills/editorial-doc-studio/` CLI paths.
+- **Kya kiya:**
+  - **`studio/editorial.py` & `studio/sources.py`:** Added strict `host_matches()` (`==` or `.endswith("." + domain)`), `dl_host` validation for stock photos & videos, `kind == "data"` + `DATA_API_HOSTS` + `verify_data_api_quote()` + live `recheck_data_api()`, stock photo `_recheck_stock_photo()` (Pixabay/Pexels/Unsplash API + SHA-256 or `<2.5` pixel delta), live `.mp4` `motion_delta` re-measurement in `sources.live()`, and `kind in ("photo", "video")` institutional PD uncredited exception (incl. `nasa.gov`).
+  - **`studio/common.py`:** Added `.ttf`/`.otf` to `tool_hash()`.
+  - **`scripts/media_hub.py`:** Added `download_photo_with_receipt()` + `--id`/`--out-dir`/`--pick` (enforces decoded Pillow `min_width`/aspect + writes `.receipt.json`/`.asset.json` matching `editorial.py`); skipped dead URLs during Jev screening instead of keeping them as `GREY_ZONE`.
+  - **`scripts/fetch_licensed_video.py`:** Standardized uncredited PD/CC0 artist text to `"Archival Public Domain (photographer uncredited)"` (matching `editorial.py`).
+  - **`scripts/render_parallel.mjs`:** Added `.mp4` to `computeProjectHash()` and per-chunk deterministic `VIDEO_ASSETS` frame extraction (`os.tmpdir()` cleaned in `finally`) into `window.__STUDIO_VIDEO_FRAMES__` with looping & cross-chunk precision.
+  - **`scripts/build_timeline.py`, `scripts/validate_chapter.py`, `scripts/timeline_to_cues.py`, `scripts/mix_real_audio.py`, `pipeline.py`:** Enabled receipt-verified project-local SFX strictly under `assets/sfx/` (`kind: "sfx"`, SHA-256, https `source_page`, allowlisted license, optional `avoid_moods` check); flushed updated `boundary_warnings` back to `timeline_master.json`; locked `pipeline.py finalize` default to `APPROVED` (added opt-in `--allow-unapproved`).
+  - **`scripts/generate_credits.py` & `scripts/capture_pdf_proof.py`:** Included SFX `title`/`artist`/`source_url` in `CREDITS.txt`; made PDF `--license` mandatory, added DNS `is_global` SSRF check + `429`/`5xx` retry + Devanagari Unicode page-pick regex.
+  - **`.gitignore`, `git rm --cached`, `requirements.txt`, `scripts/doctor.py`, stale paths:** Untracked `vendor/real-sfx/{config.json,library_index.json}` (kept on disk!), updated `requirements.txt` (`faster-whisper>=1.0` default + optional Phase 3/4 comments), updated `doctor.py` to accept `faster_whisper` or `openai-whisper`, and fixed stale `skills/editorial-doc-studio/` paths in `library_db.py`, `CATALOG.md`, `pack_worker_brief.py`, and `references/multi-agent-workflow.md`.
+- **Kyun kiya:**
+  - Unlocks all Phase 2–5 features inside the strict V2 `pipeline.py run` path without weakening any gate, prevents spoofed-license/SSRF/font-swap/premature-cleanup risks, guarantees moving B-roll works in both native Skia and Chrome fallback, and keeps the git tree portable across machines.
+- **Verified & DO NOT:**
+  - Verified with `py_compile`, `node --check`, `library_db.py rebuild-md`, `doctor.py`, `unittest discover -s tests`, `smoke_test_e2e.py`, and targeted P0 tests (`data_api`, `evilpixabay.com` block, `pixabay` recheck, uncredited PD video, project-local SFX full path + credits URL, `finalize` lock, `tool_hash` `.ttf`, Chrome `render_parallel.mjs` `.mp4` render).
+  - **DO NOT** revert `host_matches()` to `.endswith("pixabay.com")`, **DO NOT** allow `finalize` on `READY_FOR_REVIEW` without explicit `--allow-unapproved`, **DO NOT** re-commit `vendor/real-sfx/{config.json,library_index.json}`, and **DO NOT** default `capture_pdf_proof.py --license` back to `"Public domain"`.

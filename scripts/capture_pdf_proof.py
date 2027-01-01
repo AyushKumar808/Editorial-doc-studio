@@ -16,9 +16,13 @@ Optional `--auto-pick-page --claim "..."`:
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import re
+import socket
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -35,15 +39,36 @@ MAX_PDF_BYTES = 25 * 1024 * 1024
 
 def assert_public_https(url: str):
     u = urllib.parse.urlsplit(url or "")
-    if u.scheme != "https" or not u.hostname or "." not in u.hostname or u.username:
+    if u.scheme != "https" or not u.hostname or "." not in u.hostname or u.username or u.password or u.port not in (None, 443):
         raise ValueError(f"Only public https:// PDF URLs are allowed (got: {url!r})")
+    for addr in socket.getaddrinfo(u.hostname, 443):
+        ip = ipaddress.ip_address(addr[4][0])
+        if not ip.is_global:
+            raise ValueError(f"Blocked non-public PDF host address: {u.hostname} -> {ip}")
 
 
-def download_pdf(url: str) -> bytes:
+def download_pdf(url: str, retries: int = 3) -> bytes:
     assert_public_https(url)
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=30) as r:
-        data = r.read(MAX_PDF_BYTES + 1)
+    last_err = None
+    data = b""
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=30) as r:
+                data = r.read(MAX_PDF_BYTES + 1)
+            break
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code in (429, 502, 503, 504) and attempt < retries - 1:
+                time.sleep(min(12.0, 1.5 * (2 ** attempt)))
+                continue
+            raise
+        except Exception as e:
+            last_err = e
+            if attempt < retries - 1:
+                time.sleep(1.5)
+                continue
+            raise last_err
     if len(data) > MAX_PDF_BYTES:
         raise ValueError(f"PDF exceeds {MAX_PDF_BYTES // (1024 * 1024)} MB safety cap")
     if not data.startswith(b"%PDF-"):
@@ -52,7 +77,7 @@ def download_pdf(url: str) -> bytes:
 
 
 def _pick_best_page(doc, claim: str) -> int:
-    q_toks = {t for t in re.findall(r"[a-z0-9]{3,}", (claim or "").lower())}
+    q_toks = {t for t in re.findall(r"[\w\u0900-\u097F]{3,}", (claim or "").lower())}
     scored = []
     for i in range(len(doc)):
         txt = doc[i].get_text("text") or ""
@@ -207,7 +232,7 @@ def main():
     p.add_argument("--query", action="append", default=[], help="Exact phrase to box in targets.json (repeatable)")
     p.add_argument("--title", default="")
     p.add_argument("--artist", default="Official Public Record")
-    p.add_argument("--license", default="Public domain")
+    p.add_argument("--license", required=True, help="Explicit verified license (e.g. 'Public domain', 'GODL-India', 'CC BY 4.0' — never silently assumed!)")
     p.add_argument("--license-url", default="")
     p.add_argument("--source-url", default="", help="Attribution URL when using --pdf")
     p.add_argument("--max-side", type=int, default=2400)

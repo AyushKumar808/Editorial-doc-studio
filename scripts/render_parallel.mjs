@@ -9,6 +9,7 @@
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { startStaticServer, SKILL_ROOT, REPO_ROOT } from "../vendor/server.mjs";
@@ -43,7 +44,7 @@ function computeProjectHash(projDir, opts) {
       if (isProjRoot && NON_VISUAL_FILES.has(ent.name)) continue;
       const fp = path.join(dir, ent.name);
       if (ent.isDirectory()) walk(fp, baseDir, labelPrefix, false);
-      else if (/\.(html|js|mjs|json|png|jpe?g|webp|ttf|woff2?)$/i.test(ent.name)) {
+      else if (/\.(html|js|mjs|json|png|jpe?g|webp|mp4|ttf|woff2?)$/i.test(ent.name)) {
         hashFile(`${labelPrefix}${path.relative(baseDir, fp)}`, fp);
       }
     }
@@ -65,12 +66,13 @@ function probeDuration(mediaPath) {
   return Number(out);
 }
 
-async function renderChunk({ browser, baseUrl, urlPath, aspect, fps, idx, t0, t1, outFile, hashFile, cacheHash, format, quality, crf, preset }) {
+async function renderChunk({ browser, projDir, baseUrl, urlPath, aspect, fps, idx, t0, t1, outFile, hashFile, cacheHash, format, quality, crf, preset }) {
   const W = aspect === "9:16" ? 1080 : 1920;
   const H = aspect === "9:16" ? 1920 : 1080;
   const f0 = Math.round(t0 * fps), f1 = Math.round(t1 * fps), n = Math.max(1, f1 - f0);
   const fatalErrors = [];
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+  const videoTmpDirs = [];
   try {
     const page = await ctx.newPage();
     page.on("pageerror", (e) => fatalErrors.push(`pageerror: ${e.message}`));
@@ -89,6 +91,41 @@ async function renderChunk({ browser, baseUrl, urlPath, aspect, fps, idx, t0, t1
     await page.waitForFunction(() => window.READY === true && typeof window.seekTo === "function", null, { timeout: 30000 });
     if (fatalErrors.length) {
       throw new Error(`[chunk ${idx}] Page load errors:\n  ${fatalErrors.join("\n  ")}`);
+    }
+
+    // Load VIDEO_ASSETS (kind: "video") deterministically for parity with render_native.mjs
+    const videoAssets = await page.evaluate(async () => {
+      try {
+        const m = await import("./assets_registry.js");
+        return m.VIDEO_ASSETS || {};
+      } catch {
+        return {};
+      }
+    });
+    const tlJsonPath = path.join(projDir, "timeline_master.json");
+    const tlShots = fs.existsSync(tlJsonPath) ? (JSON.parse(fs.readFileSync(tlJsonPath, "utf-8")).shots || []) : [];
+    const videoMeta = {};
+    for (const [vidId, relSrc] of Object.entries(videoAssets)) {
+      const cleanRel = String(relSrc).replace(/^\.\//, "");
+      const absVid = path.isAbsolute(cleanRel) ? cleanRel : path.resolve(projDir, cleanRel);
+      if (!fs.existsSync(absVid)) continue;
+      // Only extract clips used by shots overlapping this chunk [t0, t1)
+      const needed = tlShots.some((sh) => Number(sh.end) > t0 && Number(sh.t) < t1 && (sh.media_ids || []).includes(vidId));
+      if (!needed) continue;
+      const durStr = execFileSync("ffprobe", [
+        "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", absVid,
+      ], { encoding: "utf-8" }).trim();
+      const vDir = fs.mkdtempSync(path.join(os.tmpdir(), `eds_chr_v_${idx}_${vidId}_`));
+      videoTmpDirs.push(vDir);
+      execFileSync("ffmpeg", [
+        "-y", "-nostdin", "-v", "error", "-i", absVid,
+        "-vf", `fps=${fps}`, "-q:v", "2", path.join(vDir, "%05d.jpg"),
+      ]);
+      const files = fs.readdirSync(vDir).filter((fn) => fn.endsWith(".jpg")).sort();
+      if (files.length) {
+        videoMeta[vidId] = { dir: vDir, files, dur: Math.max(0.05, Number(durStr) || 1.0), lastIdx: -1 };
+      }
     }
 
     const tmpOut = `${outFile}.part.mp4`;
@@ -112,7 +149,46 @@ async function renderChunk({ browser, baseUrl, urlPath, aspect, fps, idx, t0, t1
       (async () => {
         try {
           for (let i = 0; i < n; i++) {
-            await page.evaluate((s) => window.seekTo(s), (f0 + i) / fps);
+            const curT = (f0 + i) / fps;
+            if (Object.keys(videoMeta).length) {
+              const updates = {};
+              const dropIds = [];
+              const covering = tlShots.filter((sh) => Number(sh.t) <= curT && curT < Number(sh.end));
+              const wanted = new Map();
+              for (const sh of covering) {
+                for (const mid of (sh.media_ids || [])) {
+                  if (videoMeta[mid] && !wanted.has(mid)) wanted.set(mid, sh);
+                }
+              }
+              for (const [vidId, vm] of Object.entries(videoMeta)) {
+                const sh = wanted.get(vidId);
+                if (!sh) {
+                  if (vm.lastIdx !== -1) { vm.lastIdx = -1; dropIds.push(vidId); }
+                  continue;
+                }
+                const rawOff = Math.max(0, curT - Number(sh.t));
+                const localT = rawOff >= vm.dur ? (rawOff % vm.dur) : rawOff;
+                const fi = Math.min(vm.files.length - 1, Math.max(0, Math.floor(localT * fps)));
+                if (fi !== vm.lastIdx) {
+                  vm.lastIdx = fi;
+                  const b64 = fs.readFileSync(path.join(vm.dir, vm.files[fi])).toString("base64");
+                  updates[vidId] = `data:image/jpeg;base64,${b64}`;
+                }
+              }
+              if (dropIds.length || Object.keys(updates).length) {
+                await page.evaluate(async ({ updates, dropIds }) => {
+                  window.__STUDIO_VIDEO_FRAMES__ = window.__STUDIO_VIDEO_FRAMES__ || {};
+                  for (const id of dropIds) delete window.__STUDIO_VIDEO_FRAMES__[id];
+                  for (const [id, dataUrl] of Object.entries(updates)) {
+                    const im = new Image();
+                    im.src = dataUrl;
+                    await im.decode();
+                    window.__STUDIO_VIDEO_FRAMES__[id] = im;
+                  }
+                }, { updates, dropIds });
+              }
+            }
+            await page.evaluate((s) => window.seekTo(s), curT);
             if (fatalErrors.length) throw new Error(`[chunk ${idx}] Runtime error at f=${f0 + i}: ${fatalErrors[0]}`);
             const buf = await page.screenshot(isPng ? { type: "png" } : { type: "jpeg", quality });
             if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
@@ -126,6 +202,7 @@ async function renderChunk({ browser, baseUrl, urlPath, aspect, fps, idx, t0, t1
     const dt = (Date.now() - startMs) / 1000;
     console.log(`[chunk ${String(idx).padStart(2, "0")}] ${t0.toFixed(1)}s-${t1.toFixed(1)}s | ${n}f (${format}) | ${dt.toFixed(1)}s (${(n / dt).toFixed(1)} fps) | ${(fs.statSync(outFile).size / 1024 / 1024).toFixed(1)} MB`);
   } finally {
+    for (const d of videoTmpDirs) fs.rmSync(d, { recursive: true, force: true });
     await ctx.close();
   }
 }
@@ -209,7 +286,7 @@ try {
           browser = await launchHeadlessBrowser();
           used = 0;
         }
-        await renderChunk({ browser, baseUrl: srv.baseUrl, urlPath: resolved.urlPath, aspect, fps, idx: j.idx, t0: j.t0, t1: j.t1, outFile: j.cf, hashFile: j.hf, cacheHash, format, quality, crf, preset });
+        await renderChunk({ browser, projDir, baseUrl: srv.baseUrl, urlPath: resolved.urlPath, aspect, fps, idx: j.idx, t0: j.t0, t1: j.t1, outFile: j.cf, hashFile: j.hf, cacheHash, format, quality, crf, preset });
         used++;
       }
     } finally {

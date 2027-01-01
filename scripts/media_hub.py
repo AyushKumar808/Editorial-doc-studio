@@ -641,8 +641,9 @@ def search_photos(
                     if len(approved) >= limit:
                         break
                 except Exception as e:
-                    c["jev"] = {"ok": False, "mode": "download_err", "decision": "GREY_ZONE", "reason": str(e)}
-                    approved.append(c)
+                    # Skip unreachable/dead candidate URLs rather than returning broken links
+                    errors.append(f"cand_dl:{c.get('source', '?')}:{str(e)[:80]}")
+                    continue
         final_items = approved[:limit]
     else:
         final_items = ranked[:limit]
@@ -708,6 +709,82 @@ def search_news(query: str, max_records: int = 10, extract_text: bool = False, c
     }
 
 
+def _source_to_method(src: str) -> str:
+    s = (src or "").lower().strip()
+    if s == "archive":
+        return "archive_pd"
+    if s in ("commons", "loc", "pixabay", "pexels", "unsplash"):
+        return s
+    return s.split(":", 1)[0] or "unknown"
+
+
+def download_photo_with_receipt(
+    candidates: list[dict],
+    asset_id: str,
+    out_dir: Path,
+    min_width: int = 500,
+    aspect: str | None = None,
+    pick_index: int = 0,
+) -> dict:
+    """Download the chosen candidate into <out_dir>/<id>.<ext> and emit verified .receipt.json + .asset.json."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", asset_id):
+        raise ValueError(f"Unsafe asset id: {asset_id!r}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ordered = candidates[pick_index:] + candidates[:pick_index] if (0 <= pick_index < len(candidates)) else candidates
+    errors = []
+    for cand in ordered:
+        method = _source_to_method(cand.get("source", ""))
+        if method not in ("commons", "loc", "archive_pd", "pixabay", "pexels", "unsplash"):
+            errors.append(f"unsupported_method:{method}")
+            continue
+        url = str(cand.get("url") or "").strip()
+        if not url.startswith("https://"):
+            errors.append(f"non_https:{cand.get('source')}")
+            continue
+        try:
+            raw = _http_get_bytes(url, timeout=25)
+            with Image.open(io.BytesIO(raw)) as im:
+                iw, ih = im.size
+                fmt = (im.format or "JPEG").upper()
+            if iw < min_width or ih < 240:
+                errors.append(f"too_small:{cand.get('source')}:{iw}x{ih}")
+                continue
+            if aspect == "landscape" and iw / max(1, ih) < 1.15:
+                errors.append(f"aspect_not_landscape:{iw}x{ih}")
+                continue
+            if aspect == "portrait" and iw / max(1, ih) > 1.05:
+                errors.append(f"aspect_not_portrait:{iw}x{ih}")
+                continue
+            ext = ".png" if fmt == "PNG" else (".webp" if fmt == "WEBP" else ".jpg")
+            dst = out_dir / f"{asset_id}{ext}"
+            dst.write_bytes(raw)
+            sha = hashlib.sha256(raw).hexdigest()
+            entry = {
+                "id": asset_id,
+                "file": dst.name,
+                "kind": "photo",
+                "w": iw,
+                "h": ih,
+                "kb": round(len(raw) / 1024, 1),
+                "title": cand.get("title") or asset_id,
+                "artist": cand.get("artist") or "",
+                "license": cand.get("license") or "",
+                "license_url": cand.get("license_url") or "",
+                "source_page": cand.get("source_page") or "",
+                "download_url": url,
+                "sha256": sha,
+            }
+            if cand.get("jev", {}).get("subject_box"):
+                entry["subject_box"] = cand["jev"]["subject_box"]
+            rec = {"method": method, **entry}
+            (out_dir / f"{asset_id}.receipt.json").write_text(json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            (out_dir / f"{asset_id}.asset.json").write_text(json.dumps(entry, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            return {"ok": True, "asset": entry, "method": method, "rejected_during_download": errors}
+        except Exception as e:
+            errors.append(f"{cand.get('source')}:{str(e)[:90]}")
+    return {"ok": False, "error": "No downloadable verified candidate", "rejected_during_download": errors}
+
+
 def main():
     p = argparse.ArgumentParser(description="Unified multi-source media & news hub with junk filter, cache, and optional Jev 1.14")
     sp = p.add_subparsers(dest="cmd", required=True)
@@ -727,6 +804,9 @@ def main():
     ph.add_argument("--use-jev", action="store_true")
     ph.add_argument("--preview", help="Optional path to save preview_strip.jpg")
     ph.add_argument("--no-cache", action="store_true")
+    ph.add_argument("--id", help="Optional asset ID to download top verified candidate + write .receipt.json/.asset.json")
+    ph.add_argument("--out-dir", help="Project assets/ dir (required with --id)")
+    ph.add_argument("--pick", type=int, default=0, help="0-indexed result to prefer when using --id")
 
     nw = sp.add_parser("news")
     nw.add_argument("--query", required=True)
@@ -760,6 +840,21 @@ def main():
             preview_path=args.preview,
             no_cache=args.no_cache,
         )
+        if args.id:
+            if not args.out_dir:
+                raise SystemExit("--out-dir is required when --id is specified")
+            dl = download_photo_with_receipt(
+                res["results"],
+                asset_id=args.id,
+                out_dir=Path(args.out_dir).resolve(),
+                min_width=args.min_width,
+                aspect=args.aspect,
+                pick_index=args.pick,
+            )
+            res["download"] = dl
+            if not dl["ok"]:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                raise SystemExit(1)
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "news":
         res = search_news(args.query, max_records=args.max, extract_text=args.extract, claim=args.claim, no_cache=args.no_cache)

@@ -382,9 +382,15 @@ def main():
             if stem in wanted and ext.lower() in (".mp3", ".wav", ".ogg", ".flac", ".m4a"):
                 sfx_lib[stem] = load_stereo(os.path.join(sdir, fn))
         for hit in plan.get("sfx_hits", []):
-            name = hit["sfx"]
-            if name in sfx_lib:
+            name = hit.get("sfx")
+            hfile = hit.get("file")
+            if name and name in sfx_lib:
                 place(master, sfx_lib[name], float(hit["t"]), gain=float(hit.get("gain", 0.5)), max_dur=hit.get("max_dur"))
+            elif hfile:
+                cand = os.path.realpath(hfile if os.path.isabs(hfile) else os.path.join(plan_dir, hfile))
+                sfx_root = os.path.realpath(os.path.join(plan_dir, "assets", "sfx"))
+                if cand.startswith(sfx_root + os.sep) and os.path.isfile(cand):
+                    place(master, load_stereo(cand), float(hit["t"]), gain=float(hit.get("gain", 0.5)), max_dur=hit.get("max_dur"))
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
         pre = tf.name

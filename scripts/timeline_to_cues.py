@@ -113,12 +113,23 @@ def find_sfx_file(sfx_id: str, cat_map: dict) -> tuple[str | None, list[str]]:
     return None, []
 
 
-def build_cue(hit: dict, cat_map: dict, repeat_counts: dict, auto_vary: bool, is_ambient: bool = False, genre: str = "documentary") -> tuple[dict | None, str | None]:
+def build_cue(hit: dict, cat_map: dict, repeat_counts: dict, auto_vary: bool, is_ambient: bool = False, genre: str = "documentary", proj: str | None = None) -> tuple[dict | None, str | None]:
     t = round(float(hit["t"]), 3)
     sid = (hit.get("sfx") or "").strip()
-    pick_spec = hit.get("pick")
     explicit_file = hit.get("file")
+    resolved_explicit = None
+    if explicit_file:
+        if os.path.isabs(explicit_file):
+            resolved_explicit = os.path.realpath(explicit_file)
+        elif proj:
+            cand_proj = os.path.realpath(os.path.join(proj, explicit_file))
+            sfx_root = os.path.realpath(os.path.join(proj, "assets", "sfx"))
+            if cand_proj.startswith(sfx_root + os.sep) and os.path.isfile(cand_proj):
+                resolved_explicit = cand_proj
+        elif os.path.exists(explicit_file):
+            resolved_explicit = os.path.realpath(explicit_file)
 
+    pick_spec = hit.get("pick")
     if hit.get("gain_db") is not None:
         gain_db = round(float(hit["gain_db"]), 1)
     elif hit.get("gain") is not None:
@@ -165,9 +176,9 @@ def build_cue(hit: dict, cat_map: dict, repeat_counts: dict, auto_vary: bool, is
         cue["label"] = hit.get("label") or sid
         if pack:
             cue["pack"] = pack
-    elif explicit_file and os.path.exists(explicit_file):
-        cue["file"] = os.path.abspath(explicit_file).replace("\\", "/")
-        cue["label"] = hit.get("label") or os.path.basename(explicit_file)
+    elif resolved_explicit and os.path.exists(resolved_explicit):
+        cue["file"] = resolved_explicit.replace("\\", "/")
+        cue["label"] = hit.get("label") or os.path.basename(resolved_explicit)
         role = role or ("ambience" if is_ambient else "foley")
         anchor = anchor or "start"
     elif sid:
@@ -219,24 +230,51 @@ def refresh_credits_from_resolved(proj: str, plan: dict, resolved_path: str, cat
         fp = os.path.normcase(os.path.abspath(os.path.join(SKILL_ROOT, s["file"])))
         file_to_id[fp] = s["id"]
     used_sfx = set()
+    local_sfx_rows = []
+    seen_local = set()
+    local_sfx_root = os.path.normcase(os.path.realpath(os.path.join(proj, "assets", "sfx")))
     for c in res.get("cues") or []:
-        cf = c.get("file")
+        cf = c.get("source_file") or c.get("file")
         if cf:
-            norm = os.path.normcase(os.path.abspath(cf))
+            real_cf = os.path.realpath(cf)
+            norm = os.path.normcase(real_cf)
             if norm in file_to_id:
                 used_sfx.add(file_to_id[norm])
+            elif norm.startswith(local_sfx_root + os.sep) and norm not in seen_local:
+                rec_p = os.path.splitext(real_cf)[0] + ".receipt.json"
+                if os.path.isfile(rec_p):
+                    try:
+                        rec = json.load(open(rec_p, "r", encoding="utf-8-sig"))
+                        local_sfx_rows.append({
+                            "pack": rec.get("pack") or rec.get("title") or os.path.basename(real_cf),
+                            "title": rec.get("title") or os.path.basename(real_cf),
+                            "artist": rec.get("artist") or "",
+                            "license": rec.get("license") or "unknown",
+                            "license_url": rec.get("license_url") or "",
+                            "source_url": rec.get("source_page") or rec.get("source_url") or "",
+                            "attribution": rec.get("attribution") or "",
+                        })
+                        seen_local.add(norm)
+                    except Exception:
+                        pass
     bgm_ids = sorted({
         tr["file"].replace("db:", "").strip()
         for tr in (plan.get("bgm_tracks") or [])
         if tr.get("file", "").startswith("db:")
     })
-    cmd = [sys.executable, LIB_DB_SCRIPT, "emit-credits", "--out", os.path.join(proj, "audio_credits.json")]
+    credits_out = os.path.join(proj, "audio_credits.json")
+    cmd = [sys.executable, LIB_DB_SCRIPT, "emit-credits", "--out", credits_out]
     if bgm_ids:
         cmd += ["--bgm", ",".join(bgm_ids)]
     if used_sfx:
         cmd += ["--sfx", ",".join(sorted(used_sfx))]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
-    print(f"CREDITS SYNCED: {len(bgm_ids)} BGM + {len(used_sfx)} resolved DB SFX -> audio_credits.json")
+    if local_sfx_rows and os.path.isfile(credits_out):
+        ac = json.load(open(credits_out, "r", encoding="utf-8-sig"))
+        ac.setdefault("sfx", []).extend(local_sfx_rows)
+        with open(credits_out, "w", encoding="utf-8") as f:
+            json.dump(ac, f, indent=2, ensure_ascii=False)
+    print(f"CREDITS SYNCED: {len(bgm_ids)} BGM + {len(used_sfx)} resolved DB SFX + {len(local_sfx_rows)} local SFX -> audio_credits.json")
 
 
 def run_verify(resolved_path: str, sfx_track: str, strict: bool):
@@ -412,14 +450,14 @@ def main():
 
     try:
         for hit in plan.get("sfx_hits") or []:
-            c, miss = build_cue(hit, cat_map, repeat_counts, auto_vary=auto_vary, is_ambient=False, genre=genre)
+            c, miss = build_cue(hit, cat_map, repeat_counts, auto_vary=auto_vary, is_ambient=False, genre=genre, proj=proj)
             if miss:
                 missing.append(miss)
             elif c:
                 cues.append(c)
 
         for ab in plan.get("ambient_beds") or []:
-            c, miss = build_cue(ab, cat_map, repeat_counts, auto_vary=False, is_ambient=True, genre=genre)
+            c, miss = build_cue(ab, cat_map, repeat_counts, auto_vary=False, is_ambient=True, genre=genre, proj=proj)
             if miss:
                 missing.append(miss)
             elif c:

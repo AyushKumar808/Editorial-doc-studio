@@ -136,11 +136,24 @@ def main():
     else:
         fail(f"Python >= 3.10 required (found {sys.version.split()[0]})")
 
-    for mod, pip_name in (("numpy", "numpy"), ("PIL", "Pillow"), ("whisper", "openai-whisper"), ("torch", "torch")):
+    for mod, pip_name in (("numpy", "numpy"), ("PIL", "Pillow")):
         if importlib.util.find_spec(mod) is not None:
             ok(f"Python package: {pip_name}")
         else:
             fail(f"Missing Python package '{pip_name}' -> pip install -r \"{os.path.join(SKILL_ROOT, 'requirements.txt')}\"")
+
+    has_fw = importlib.util.find_spec("faster_whisper") is not None
+    has_ow = importlib.util.find_spec("whisper") is not None
+    has_torch = importlib.util.find_spec("torch") is not None
+    if has_fw or has_ow:
+        engines = [lbl for flag, lbl in ((has_fw, "faster-whisper (default)"), (has_ow, "openai-whisper (fallback)")) if flag]
+        ok(f"ASR engine: {', '.join(engines)}")
+    else:
+        fail(f"No ASR engine found (install faster-whisper or openai-whisper) -> pip install -r \"{os.path.join(SKILL_ROOT, 'requirements.txt')}\"")
+    if has_torch:
+        ok("Python package: torch (for local reranker / openai-whisper)")
+    else:
+        ok("Python package: torch not installed (optional when using faster-whisper)")
 
     # Optional Phase 3 packages (never hard-fail)
     for mod, label in (

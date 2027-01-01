@@ -334,8 +334,9 @@ def main():
 
     for ts, s, shot_moods, sh_t in all_audio_entries:
         if ts < st - 2.0 or ts > en + 2.0:
-            oof_sfx.append(f"{s.get('id') or 'pick'}@{ts:.1f}s")
+            oof_sfx.append(f"{s.get('id') or s.get('file') or 'pick'}@{ts:.1f}s")
         sid = (s.get("id") or "").strip()
+        sfile = (s.get("file") or "").strip()
         if sid.startswith("uisfx:"):
             if genre != "ui_tutorial":
                 errs.append(
@@ -345,8 +346,40 @@ def main():
             continue
         if s.get("pick") or sid.startswith("pick:"):
             continue
+        if sfile:
+            import hashlib
+            norm_f = os.path.normpath(sfile.replace("\\", "/")).replace("\\", "/")
+            if os.path.isabs(sfile) or ".." in sfile.replace("\\", "/").split("/") or not norm_f.startswith("assets/sfx/"):
+                errs.append(f"[LOCAL_SFX_BAD_PATH] '{sfile}' at {ts:.2f}s must be relative under assets/sfx/")
+                continue
+            abs_sfx = os.path.realpath(os.path.join(proj, norm_f))
+            sfx_root = os.path.realpath(os.path.join(proj, "assets", "sfx"))
+            if not abs_sfx.startswith(sfx_root + os.sep) or not os.path.isfile(abs_sfx):
+                errs.append(f"[LOCAL_SFX_MISSING] '{norm_f}' not found inside project assets/sfx/")
+                continue
+            rec_path = os.path.splitext(abs_sfx)[0] + ".receipt.json"
+            rec = load_json_opt(rec_path)
+            if not rec or rec.get("kind") != "sfx":
+                errs.append(f"[LOCAL_SFX_NO_RECEIPT] '{norm_f}' needs sibling {os.path.basename(rec_path)} with kind='sfx', sha256, license, source_page")
+                continue
+            actual_sha = hashlib.sha256(open(abs_sfx, "rb").read()).hexdigest()
+            if rec.get("sha256") != actual_sha:
+                errs.append(f"[LOCAL_SFX_HASH] '{norm_f}' sha256 mismatch vs receipt")
+                continue
+            lic = str(rec.get("license") or "").strip()
+            src_page = str(rec.get("source_page") or "").strip()
+            if not lic or not src_page.startswith("https://") or re.search(r"(?:\bnc\b|\bnd\b|non-?commercial|no-?deriv|unknown|copyrighted)", lic, re.I):
+                errs.append(f"[LOCAL_SFX_LICENSE] '{norm_f}' has missing/unsafe license ({lic!r}) or non-https source_page")
+                continue
+            if shot_moods:
+                avoid = {str(m).strip().lower() for m in (rec.get("avoid_moods") or [])}
+                clash = sorted(shot_moods & avoid)
+                if clash:
+                    msg = f"[MOOD_CLASH] shot@{sh_t:.2f}s (mood={','.join(sorted(shot_moods))}) uses local '{norm_f}' (avoid_moods={','.join(sorted(avoid))})"
+                    (errs if args.strict_mood else warns).append(msg)
+            continue
         if not sid:
-            errs.append(f"SFX entry at {ts:.2f}s has neither 'id' nor 'pick'")
+            errs.append(f"SFX entry at {ts:.2f}s has neither 'id', 'file', nor 'pick'")
         elif sid not in db_sfx:
             missing_sfx.append(sid)
         elif not db_sfx[sid]:

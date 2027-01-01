@@ -494,14 +494,50 @@ class Build:
         cat = read(ROOT / "library/catalog.json")
         lookup = {(ROOT / s["file"]).resolve(): s["id"] for s in cat["sfx"]}
         ui = (ROOT / "vendor/real-sfx/vendor/node_modules/uisfx").resolve()
-        db, ui_used = set(), False
+        local_sfx_root = (p / "assets" / "sfx").resolve()
+        db, ui_used, local_sfx_rows, seen_local = set(), False, [], set()
         for cue in self.resolved["cues"]:
-            path = Path(cue.get("source_file") or cue["file"]).resolve()
+            raw_path = Path(cue.get("source_file") or cue["file"])
+            path = raw_path.resolve()
             if path.is_relative_to(ui):
                 ui_used = True
-            else:
-                require(path in lookup, f"Unregistered resolved audio {path.name}")
+            elif path in lookup:
                 db.add(lookup[path])
+            elif not raw_path.is_symlink() and path.is_relative_to(local_sfx_root) and path.is_file():
+                if path in seen_local:
+                    continue
+                rec_path = path.with_suffix(".receipt.json")
+                require(rec_path.is_file() and not rec_path.is_symlink(), f"Missing receipt for local SFX {path.name}")
+                rec = read(rec_path)
+                lic = str(rec.get("license") or "").strip()
+                src_page = str(rec.get("source_page") or rec.get("source_url") or "").strip()
+                require(
+                    rec.get("kind") == "sfx"
+                    and rec.get("sha256") == digest(path)
+                    and plain(lic)
+                    and src_page.startswith("https://")
+                    and not re.search(r"(?:^|[^a-z])(nc|nd|unknown|copyrighted)([^a-z]|$)", lic, re.I)
+                    and re.fullmatch(
+                        r"CC[ -]BY(?:[ -]SA)?[ -][234]\.0|CC0(?: 1\.0)?|CC-Zero|PD(?:-old(?:-\d+)?|-US|-China|-India)?|Public[ -]domain(?: mark)?|Mixkit(?: Sound Effects)? Free(?: License)?|Pixabay Content License",
+                        lic,
+                        re.I,
+                    ),
+                    f"Invalid license/receipt/hash for local SFX {path.name}",
+                )
+                local_sfx_rows.append(
+                    dict(
+                        pack=rec.get("pack") or rec.get("title") or path.name,
+                        title=rec.get("title") or path.name,
+                        artist=rec.get("artist") or "",
+                        license=lic,
+                        license_url=rec.get("license_url") or "",
+                        source_url=src_page,
+                        attribution=rec.get("attribution") or "",
+                    )
+                )
+                seen_local.add(path)
+            else:
+                require(False, f"Unregistered resolved audio {path.name}")
         if not db:
             ac["sfx"] = []
         else:
@@ -515,6 +551,8 @@ class Build:
                 name="resolve",
             )
             ac["sfx"] = read(self.out / "resolved.json")["sfx"]
+        if local_sfx_rows:
+            ac["sfx"].extend(local_sfx_rows)
         if ui_used:
             ac["sfx"].append(
                 dict(pack="uisfx", license="CC0", source_url="https://www.npmjs.com/package/uisfx")
@@ -635,10 +673,13 @@ def finalize_project(args):
     require(run_dir.is_dir() and not run_dir.is_symlink(), "Latest run directory missing")
     aud = read(run_dir / "audit.json")
     status = aud.get("status")
+    allowed_statuses = ("APPROVED", "READY_FOR_REVIEW") if args.allow_unapproved else ("APPROVED",)
     require(
-        status in ("READY_FOR_REVIEW", "APPROVED"),
-        f"Refusing to finalize status='{status}' (only READY_FOR_REVIEW or APPROVED allowed)",
+        status in allowed_statuses,
+        f"Refusing to finalize status='{status}' (default requires APPROVED after publish.py signing; pass --allow-unapproved only for draft cleanup that forfeits signing!)",
     )
+    if status == "READY_FOR_REVIEW":
+        print("WARN | --allow-unapproved set: deleting .studio/ prevents later publish.py APPROVED signing for this run!", flush=True)
     art = aud.get("artifacts") or {}
     keep_names = ["candidate.mp4", "CREDITS.txt", "CREDITS.md", "verify.jpg"]
     for name in ("candidate.mp4", "CREDITS.txt", "CREDITS.md"):
@@ -729,6 +770,7 @@ def main():
     parser.add_argument("--reuse-render", action="store_true", help="Reuse last silent.mp4 when visual_inputs_sha256 matches byte-for-byte")
     parser.add_argument("--video-only", action="store_true", help="For finalize: keep ONLY final/ (video + credits + audit + verify.jpg)")
     parser.add_argument("--dry-run", action="store_true", help="For finalize: preview items and MB to remove without deleting anything")
+    parser.add_argument("--allow-unapproved", action="store_true", help="For finalize: explicitly permit cleanup of READY_FOR_REVIEW (forfeits later publish.py signing)")
     args = parser.parse_args()
     args.project = args.project.resolve()
     os.environ["EXPLAINER_PYTHON"] = PY

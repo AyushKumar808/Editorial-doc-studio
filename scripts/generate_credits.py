@@ -68,8 +68,19 @@ def main():
             s_lic = s.get("license", "unknown")
             if UNSAFE_RE.search(s_lic):
                 warnings.append(f"SFX WARNING: '{s.get('pack')}' has unsafe license '{s_lic}' — DO NOT monetize without replacement!")
-            md.append(f"- **{s.get('pack')}** — {s_lic} · {s.get('source_url', '')}")
-            yt.append(f"- {s.get('pack')} ({s_lic})")
+            s_url = (s.get("source_url") or "").strip()
+            s_title = (s.get("title") or "").strip()
+            s_artist = (s.get("artist") or "").strip()
+            s_attr = (s.get("attribution") or "").strip()
+            md_label = f"{s_title} — {s_artist}" if (s_title and s_artist) else (s.get("pack") or s_title or "SFX")
+            md.append(f"- **{md_label}** — {s_lic} · {s_url}")
+            if s_attr:
+                yt_line = s_attr if (s_url and s_url in s_attr) else f"{s_attr} {s_url}".strip()
+            elif s_title and s_artist:
+                yt_line = f"{s_title} — {s_artist} ({s_lic}) {s_url}".strip()
+            else:
+                yt_line = f"{s.get('pack')} ({s_lic}) {s_url}".strip()
+            yt.append(f"- {yt_line}")
         yt.append("")
 
     # Maps & Data

@@ -45,4 +45,4 @@ Updated: `2026-12-31` · Prefer `library_db.py search <kw>` / `has <id>` over re
 | `asia_geo` | `assets/asia_geo.js` | Natural Earth (Public Domain) + DataMeet India (CC BY 4.0) | ALL map scenes — India is always drawn ON TOP of neighbors for accurate respectful borders. |
 
 ## Add New Asset
-`python "skills/editorial-doc-studio/scripts/library_db.py" add --type sfx --id bell_1 --file path\to\bell.mp3 --what "..." --when "..." --license "Mixkit Sound Effects Free License" --tags bell,chime`
+`python "scripts/library_db.py" add --type sfx --id bell_1 --file path\to\bell.mp3 --what "..." --when "..." --license "Mixkit Sound Effects Free License" --tags bell,chime`

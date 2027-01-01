@@ -41,10 +41,10 @@ REAL_SFX_EXTRAS = (
 )
 
 
-ALLOWED_SFX_KEYS = {"id", "t", "gain", "max_dur", "end"} | set(REAL_SFX_EXTRAS)
+ALLOWED_SFX_KEYS = {"id", "file", "t", "gain", "max_dur", "end"} | set(REAL_SFX_EXTRAS)
 
 
-def _compile_sfx_hit(src: dict, default_t: float, default_gain: float, default_max_dur: float, context: str = "sfx") -> dict:
+def _compile_sfx_hit(src: dict, default_t: float, default_gain: float, default_max_dur: float, context: str = "sfx", proj: str | None = None) -> dict:
     unknown = sorted(set(src.keys()) - ALLOWED_SFX_KEYS)
     if unknown:
         hint = " (did you mean 't' instead of 'at'?)" if "at" in unknown else ""
@@ -55,6 +55,19 @@ def _compile_sfx_hit(src: dict, default_t: float, default_gain: float, default_m
     hit = {"t": round(float(src.get("t", default_t)), 2)}
     if src.get("id") is not None:
         hit["sfx"] = src["id"]
+    if src.get("file") is not None:
+        raw_f = str(src["file"]).replace("\\", "/").strip()
+        if not raw_f or os.path.isabs(raw_f) or ".." in raw_f.split("/"):
+            raise SystemExit(f"Unsafe project-local SFX 'file' path in {context}: {src['file']!r} (must be relative under assets/sfx/)")
+        norm_f = os.path.normpath(raw_f).replace("\\", "/")
+        if not norm_f.startswith("assets/sfx/"):
+            raise SystemExit(f"Project-local SFX 'file' in {context} must live under assets/sfx/ (got {src['file']!r})")
+        if proj:
+            abs_p = os.path.realpath(os.path.join(proj, norm_f))
+            sfx_root = os.path.realpath(os.path.join(proj, "assets", "sfx"))
+            if not abs_p.startswith(sfx_root + os.sep) or not os.path.isfile(abs_p):
+                raise SystemExit(f"Missing or escaped project-local SFX file in {context}: {norm_f}")
+        hit["file"] = norm_f
     if src.get("gain") is not None:
         hit["gain"] = float(src["gain"])
     elif src.get("gain_db") is None:
@@ -282,17 +295,17 @@ def main():
                 hit_t = round(float(shot["shake_t"]) if shot.get("shake_t") is not None else ts, 2)
                 hit_times.add(hit_t)
             for s in shot.get("sfx") or []:
-                sfx_hits.append(_compile_sfx_hit(s, ts, 0.44, 1.0, context=f"{cid} shot@{ts}s sfx"))
+                sfx_hits.append(_compile_sfx_hit(s, ts, 0.44, 1.0, context=f"{cid} shot@{ts}s sfx", proj=proj))
 
         # Optional chapter-edge bridge SFX (e.g. riser before boundary / whoosh across edge)
         for s in ch.get("bridge_sfx") or []:
-            sfx_hits.append(_compile_sfx_hit(s, float(s.get("t", st)), 0.40, 1.4, context=f"{cid} bridge_sfx"))
+            sfx_hits.append(_compile_sfx_hit(s, float(s.get("t", st)), 0.40, 1.4, context=f"{cid} bridge_sfx", proj=proj))
 
         # Optional chapter ambient beds (passed to real-sfx via loop_to + role=ambience)
         for ab in ch.get("ambient") or []:
             t0 = round(float(ab.get("t", st)), 2)
             t1 = round(float(ab.get("end", en)), 2)
-            bed = _compile_sfx_hit(ab, t0, 0.20, 0.0, context=f"{cid} ambient")
+            bed = _compile_sfx_hit(ab, t0, 0.20, 0.0, context=f"{cid} ambient", proj=proj)
             bed.pop("max_dur", None)
             if "loop_to" not in bed and t1 > t0:
                 bed["loop_to"] = round(t1 - t0, 2)
@@ -393,7 +406,7 @@ def main():
     sfx_ids = sorted({
         h["sfx"].strip()
         for h in (sfx_hits + ambient_beds)
-        if h.get("sfx") and not h["sfx"].startswith(("uisfx:", "pick:"))
+        if h.get("sfx") and not h.get("file") and not h["sfx"].startswith(("uisfx:", "pick:"))
     })
     lib_script = os.path.join(SKILL_ROOT, "scripts", "library_db.py")
     cmd = [sys.executable, lib_script, "emit-credits", "--out", os.path.join(proj, "audio_credits.json")]
@@ -454,6 +467,10 @@ def main():
     # 7. Auto-generate chapters_registry.js & used-only assets_registry.js (zero manual index.html wiring!)
     reg_warns, n_ch_reg, n_assets_reg = write_registries(proj, chapters, all_shots)
     boundary_warnings.extend(reg_warns)
+    if reg_warns or len(boundary_warnings) != len(master_tl["boundary_warnings"]):
+        master_tl["boundary_warnings"] = boundary_warnings
+        with open(os.path.join(proj, "timeline_master.json"), "w", encoding="utf-8") as f:
+            json.dump(master_tl, f, indent=2, ensure_ascii=False)
 
     amb_txt = f" | {len(ambient_beds)} ambient" if ambient_beds else ""
     print(f"COMPILED: {len(chapters)} chapters ({n_ch_reg} JS, {n_assets_reg} assets) | {len(all_shots)} shots | {len(cut_list)} flashes | {len(hit_list)} shakes | {len(sfx_hits)} SFX{amb_txt} | dur={total_dur:.2f}s")

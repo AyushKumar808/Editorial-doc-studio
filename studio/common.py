@@ -117,12 +117,14 @@ def tool_hash():
     ]
     for folder in ("studio", "scripts", "templates", "vendor", "assets", "library"):
         for file in (ROOT / folder).rglob("*"):
-            if file.is_file() and file.suffix in (
+            if file.is_file() and file.suffix.lower() in (
                 ".py",
                 ".js",
                 ".mjs",
                 ".html",
                 ".json",
+                ".ttf",
+                ".otf",
                 ".woff2",
                 ".mp3",
             ):

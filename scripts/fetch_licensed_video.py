@@ -254,8 +254,8 @@ def adapter_archive_video(query: str) -> tuple[list[dict], str | None]:
             if isinstance(creator, list):
                 creator = ", ".join(str(x) for x in creator)
             creator = str(creator or "").strip()
-            if not creator and "public domain" in lic.lower():
-                creator = "Archival Public Domain (uncredited)"
+            if not creator and re.search(r"public\s*domain|cc0", lic, re.I):
+                creator = "Archival Public Domain (photographer uncredited)"
             out.append({
                 "source": "archive_pd",
                 "method": "archive_pd",
@@ -347,8 +347,8 @@ def adapter_commons_video(query: str) -> tuple[list[dict], str | None]:
             if not lic or UNSAFE_LIC_RE.search(lic):
                 continue
             artist = re.sub(r"<[^>]+>", "", str((meta.get("Artist") or {}).get("value") or "")).strip()
-            if not artist and "public domain" in lic.lower():
-                artist = "Archival Public Domain (uncredited)"
+            if (not artist or re.search(r"^(?:(?:unknown(?:\s+author)?|anonymous|none|n/a|unspecified)\s*)+$", artist, re.I)) and re.search(r"public\s*domain|\bpd(?:-[a-z0-9-]+)?\b|cc0", lic, re.I):
+                artist = "Archival Public Domain (photographer uncredited)"
             out.append({
                 "source": "commons_video",
                 "method": "commons_video",

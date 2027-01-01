@@ -12,7 +12,7 @@
 ## Layer 2 · Isolated Chunk Workers (`work/chXX/`, `2–3`/wave)
 Main Director generates a compact self-contained `~700–900`-token brief per worker (avoids re-reading `~7,000+` static tokens per worker while keeping **100% freehand `chapters/chXX.js` creativity**!):
 ```powershell
-python "skills/editorial-doc-studio/scripts/pack_worker_brief.py" --project "projects/<slug>" --chapter ch01
+python "scripts/pack_worker_brief.py" --project "projects/<slug>" --chapter ch01
 ```
 Give each worker **ONLY** `work/chXX/brief_chXX.md` (contains its slice, spine entry + explicit `mode`/`full_video_offset`, prev chapter's closing layout/SFX, already-used media IDs, pacing limits, SFX/widget cheat-line, and guardrails — point to `references/engine-api.md` *only* if it needs full function opts).
 

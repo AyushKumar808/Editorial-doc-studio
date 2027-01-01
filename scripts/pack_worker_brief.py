@@ -287,7 +287,7 @@ def main():
         "",
         "## Required Outputs & 1-Command Self-Check",
         f"- `work/{ch_id}/facts_{ch_id}.json`, `work/{ch_id}/manifest_{ch_id}.json` + `assets_preview_{ch_id}.jpg`, `work/{ch_id}/timeline_{ch_id}.json`, `chapters/{ch_id}.js`",
-        f'- Run: `python "skills/editorial-doc-studio/scripts/validate_chapter.py" --project "{os.path.relpath(proj)}" --chapter {ch_id}`',
+        f'- Run: `python "scripts/validate_chapter.py" --project "{os.path.relpath(proj)}" --chapter {ch_id}`',
     ]
 
     content = "\n".join(lines) + "\n"

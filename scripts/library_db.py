@@ -91,7 +91,7 @@ def rebuild_md(cat: dict = None):
     lines += [
         "",
         "## Add New Asset",
-        '`python "skills/editorial-doc-studio/scripts/library_db.py" add --type sfx --id bell_1 --file path\\to\\bell.mp3 --what "..." --when "..." --license "Mixkit Sound Effects Free License" --tags bell,chime`',
+        '`python "scripts/library_db.py" add --type sfx --id bell_1 --file path\\to\\bell.mp3 --what "..." --when "..." --license "Mixkit Sound Effects Free License" --tags bell,chime`',
     ]
     with open(CATALOG_MD, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
