@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import time
 import uuid
 
 from studio.common import (
@@ -177,10 +178,12 @@ def transcribe(args):
 
 
 class Build:
-    def __init__(self, p, workers, mode, renderer="auto", reuse_render=False, strict_plan=False):
+    def __init__(self, p, workers, mode, renderer="auto", reuse_render=False, strict_plan=False, reuse_sources=False):
         self.p, self.workers, self.mode, self.renderer = p, workers, mode, renderer
         self.reuse_render = reuse_render
         self.strict_plan = strict_plan
+        self.reuse_sources = reuse_sources
+        self.used_cached_sources = False
         self.out = p / ".studio" / uuid.uuid4().hex
         self.out.mkdir(parents=True)
         self.qa = self.out / "qa"
@@ -271,7 +274,7 @@ class Build:
         for stage in GATES[len(STATIC) :]:
             if not self.gate(stage, getattr(self, stage)):
                 return self.finish("BLOCKED")
-        return self.finish("READY_FOR_REVIEW")
+        return self.finish("DRAFT_REUSED_SOURCES" if self.used_cached_sources else "READY_FOR_REVIEW")
 
     def finish(self, status):
         self.report["status"] = status
@@ -293,10 +296,41 @@ class Build:
         write(self.out / "inputs.json", self.source)
         self.invoke("doctor.py", "--fix")
 
+    def _sources_cache_key(self):
+        parts = {}
+        for pat in ("assets_manifest.json", "work/*/manifest_*.json", "work/*/facts_*.json", "assets/**/*.receipt.json"):
+            for f in sorted(self.p.glob(pat)):
+                if f.is_file():
+                    parts[f.relative_to(self.p).as_posix()] = digest(f)
+        # Also detect silent on-disk replacement of referenced media files without rewriting receipts.
+        assets_dir = self.p / "assets"
+        if assets_dir.is_dir():
+            for f in sorted(assets_dir.rglob("*")):
+                if f.is_file() and not f.name.endswith(".receipt.json"):
+                    st = f.stat()
+                    parts["stat:" + f.relative_to(self.p).as_posix()] = [st.st_size, st.st_mtime_ns]
+        return fingerprint({"sources_v1": parts, "tool_hash": self.report["tool_hash"]})
+
     def sources(self, m):
+        cache_p = self.p / ".studio" / "sources_cache.json"
+        key = self._sources_cache_key()
+        if self.reuse_sources and cache_p.is_file():
+            try:
+                cached = read(cache_p)
+                age = time.time() - float(cached.get("ts", 0))
+                if cached.get("key") == key and 0 <= age <= 1800:
+                    m.update(cached.get("metrics") or {})
+                    m["reused_sources_cache"] = True
+                    m["cache_age_sec"] = round(age, 1)
+                    self.used_cached_sources = True
+                    print(f"WARN | --reuse-sources hit (age={age:.0f}s) — run marked DRAFT_REUSED_SOURCES; final seal requires live check!", flush=True)
+                    return
+            except Exception:
+                pass
         from studio.sources import live
 
         live(self.p, self.out, self.report, m)
+        write(cache_p, {"key": key, "ts": time.time(), "metrics": dict(m)})
 
     def compile(self, m):
         p = self.p
@@ -795,6 +829,7 @@ def main():
     parser.add_argument("--allow-unapproved", action="store_true", help="For finalize: explicitly permit cleanup of READY_FOR_REVIEW (forfeits later publish.py signing)")
     parser.add_argument("--strict-plan", action="store_true", help="Hard-block pipeline if shot_plan_audit.json is missing or has unresolved DISPUTED shots")
     parser.add_argument("--allow-unscreened-media", action="store_true", help="Explicitly bypass BYPASSED_NO_JEV / country-mismatch asset checks (not recommended)")
+    parser.add_argument("--reuse-sources", action="store_true", help="Draft-only 30m TTL cache for sources gate (stamps DRAFT_REUSED_SOURCES — ineligible for APPROVED release!)")
     args = parser.parse_args()
     args.project = args.project.resolve()
     os.environ["EXPLAINER_PYTHON"] = PY
@@ -821,7 +856,7 @@ def main():
     if args.allow_unscreened_media:
         print("WARN | --allow-unscreened-media set: Jev bypass / country-mismatch blocks are disabled for this run!", flush=True)
         os.environ["STUDIO_ALLOW_UNSCREENED_MEDIA"] = "1"
-    return Build(args.project, args.workers, args.action, renderer=args.renderer, reuse_render=args.reuse_render, strict_plan=args.strict_plan).run()
+    return Build(args.project, args.workers, args.action, renderer=args.renderer, reuse_render=args.reuse_render, strict_plan=args.strict_plan, reuse_sources=args.reuse_sources).run()
 
 
 if __name__ == "__main__":

@@ -166,17 +166,55 @@ def _run_faster_whisper(wav_path, offset, model_name, lang, prompt):
                 f"Cached faster-whisper model '{model_name}' not found locally while HF_HUB_OFFLINE=1. "
                 f"Use a cached model (base/small/tiny) or pass --transcript."
             )
-        # Fail fast if HuggingFace is unreachable instead of silently hanging
-        import urllib.request as _ur
+        # Monitor REAL cache-folder byte growth while downloading -> kills slow 1.7 KB/s LFS stalls fast!
+        import threading
+        hf_root = os.environ.get("HF_HUB_CACHE") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")
+
+        def _dir_bytes(d):
+            tot = 0
+            if os.path.isdir(d):
+                for r, _, fs in os.walk(d):
+                    for fn in fs:
+                        try:
+                            tot += os.path.getsize(os.path.join(r, fn))
+                        except OSError:
+                            pass
+            return tot
+
+        done_ev = threading.Event()
+        stalled = {"flag": False, "bps": 0.0}
+
+        def _watchdog():
+            prev = _dir_bytes(hf_root)
+            stall_sec = 0.0
+            while not done_ev.wait(3.0):
+                cur = _dir_bytes(hf_root)
+                bps = (cur - prev) / 3.0
+                prev = cur
+                if bps < 200 * 1024:
+                    stall_sec += 3.0
+                    if stall_sec >= 15.0:
+                        stalled["flag"] = True
+                        stalled["bps"] = bps
+                        print(
+                            f"ERROR: STT_STALL — HuggingFace download stalled ({bps / 1024:.0f} KB/s < 200 KB/s for 15s). "
+                            f"Use a locally cached model (base/small/tiny) or pass --transcript.",
+                            file=sys.stderr, flush=True,
+                        )
+                        os._exit(2)
+                else:
+                    stall_sec = 0.0
+
+        wd = threading.Thread(target=_watchdog, daemon=True)
+        wd.start()
+        local_model_dir = None
         try:
-            with _ur.urlopen(_ur.Request("https://huggingface.co", method="HEAD"), timeout=6):
-                pass
-        except Exception as _net_err:
-            raise RuntimeError(
-                f"STT model '{model_name}' not cached and huggingface.co unreachable ({_net_err}). "
-                f"Switch to a locally cached model (base/small/tiny) or pass --transcript."
-            )
-        m = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=4)
+            # Watchdog ONLY guards the network download phase so cold CPU int8 model load never false-kills!
+            from faster_whisper.utils import download_model
+            local_model_dir = download_model(model_name, local_files_only=False)
+        finally:
+            done_ev.set()
+        m = WhisperModel(local_model_dir or model_name, device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True)
     kwargs = dict(
         task="transcribe",
         beam_size=5,
