@@ -59,6 +59,8 @@
 
   stage.start((t, st) => {
     const ctx = st.ctx;
+    ctx.fillStyle = "#0D0F14";
+    ctx.fillRect(0, 0, W, H);
     const [sx, sy] = impactShake(t, HIT_TIMES, 14);
     ctx.save();
     ctx.translate(sx, sy);

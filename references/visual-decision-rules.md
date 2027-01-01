@@ -32,6 +32,7 @@ Workflow: **Main AI writes `shot_plan.json` → `jev_gate.py audit-plan` blind-c
       "t": 0.0,
       "end": 4.2,
       "narration": "Exact spoken line for this beat",
+      "english_gloss": "Optional 1-line English meaning when narration is Hindi/Hinglish (cuts Jev false disputes!)",
       "era": "1947",
       "chosen_type": "archival_photo",
       "source_hint": "commons_photo",

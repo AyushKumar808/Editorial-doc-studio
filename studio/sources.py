@@ -54,14 +54,21 @@ def recheck_photo(a, local_path=None, rec=None):
     raise ValueError(f"{a['id']}: downloaded bytes differ from Commons")
 
 
-def compare_capture(first, second):
+def compare_capture(first, second, quotes_verified=False, key="", metrics=None):
     with Image.open(first) as a, Image.open(second) as b:
         require(a.size == b.size, "Screenshot viewport changed")
         delta = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
-        # Permit small dynamic differences, reject replaced documents.
-        require(
-            max(ImageStat.Stat(delta).mean) < 6, f"{first.name}: screenshot differs from fresh capture"
-        )
+        mean_diff = max(ImageStat.Stat(delta).mean)
+        if mean_diff < 6:
+            return
+        # Allow minor live layout/banner drift (6..18) ONLY when ALL linked fact quotes remain verbatim present.
+        if mean_diff < 18 and quotes_verified:
+            if metrics is not None:
+                metrics.setdefault("capture_drift_warnings", []).append(
+                    {"source": key or first.name, "mean_delta": round(mean_diff, 2)}
+                )
+            return
+        require(False, f"{first.name}: screenshot differs from fresh capture (mean_delta={mean_diff:.2f})")
 
 
 def live(p, out, report, metrics):
@@ -110,14 +117,20 @@ def live(p, out, report, metrics):
                 license_name=rec.get("license", "Public domain"),
                 license_url=rec.get("license_url", ""),
             )
+            linked = [r for r in evidence if r["source_id"] == key]
+            for r in linked:
+                require(
+                    norm(r["quote"]) in norm(fresh_rec["text"]),
+                    f"{r['id']}: quote missing from live PDF page",
+                )
             if key in used:
-                compare_capture(p / "assets" / f"{key}.png", out / "recapture" / f"{key}.png")
-            for r in evidence:
-                if r["source_id"] == key:
-                    require(
-                        norm(r["quote"]) in norm(fresh_rec["text"]),
-                        f"{r['id']}: quote missing from live PDF page",
-                    )
+                compare_capture(
+                    p / "assets" / f"{key}.png",
+                    out / "recapture" / f"{key}.png",
+                    quotes_verified=bool(linked),
+                    key=key,
+                    metrics=metrics,
+                )
             continue
         vp = rec.get("viewport", {})
         group = (vp.get("width", 1280), vp.get("height", 800), vp.get("scale", 1.5))
@@ -149,13 +162,19 @@ def live(p, out, report, metrics):
             continue
         fresh = read(out / "recapture" / f"{key}.receipt.json")
         require(fresh["final_url"] == receipt(p, key)["final_url"], f"{key}: destination changed")
+        linked = [r for r in evidence if r["source_id"] == key]
+        for r in linked:
+            require(
+                norm(r["quote"]) in norm(fresh["text"]), f"{r['id']}: quote missing from live page"
+            )
         if key in used:
-            compare_capture(p / "assets" / f"{key}.png", out / "recapture" / f"{key}.png")
-        for r in evidence:
-            if r["source_id"] == key:
-                require(
-                    norm(r["quote"]) in norm(fresh["text"]), f"{r['id']}: quote missing from live page"
-                )
+            compare_capture(
+                p / "assets" / f"{key}.png",
+                out / "recapture" / f"{key}.png",
+                quotes_verified=bool(linked),
+                key=key,
+                metrics=metrics,
+            )
     metrics.update(pages=len(sources), photos=photos)
 
 

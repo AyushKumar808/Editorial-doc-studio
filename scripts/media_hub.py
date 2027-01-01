@@ -75,10 +75,44 @@ _MINILM_MODEL = None
 _MINILM_FAILED = False
 
 
-def _http_get_json(url: str, timeout: int = 20) -> dict:
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8", errors="replace"))
+_HOST_LAST_HIT: dict[str, float] = {}
+_MIN_HOST_GAP_SEC = 0.4
+
+
+def _http_get_bytes(url: str, timeout: int = 20, retries: int = 3) -> bytes:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    last_err = None
+    for attempt in range(retries):
+        gap = _MIN_HOST_GAP_SEC - (time.monotonic() - _HOST_LAST_HIT.get(host, 0.0))
+        if gap > 0:
+            time.sleep(gap)
+        req = urllib.request.Request(url, headers=UA)
+        try:
+            _HOST_LAST_HIT[host] = time.monotonic()
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code in (429, 502, 503, 504) and attempt < retries - 1:
+                ra = (e.headers.get("Retry-After") if e.headers else None) or ""
+                try:
+                    wait = min(12.0, max(0.8, float(ra)))
+                except ValueError:
+                    wait = min(12.0, 1.2 * (2 ** attempt))
+                time.sleep(wait)
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError) as e:
+            last_err = e
+            if attempt < retries - 1:
+                time.sleep(min(8.0, 1.0 * (2 ** attempt)))
+                continue
+            raise
+    raise last_err
+
+
+def _http_get_json(url: str, timeout: int = 20, retries: int = 3) -> dict:
+    return json.loads(_http_get_bytes(url, timeout=timeout, retries=retries).decode("utf-8", errors="replace"))
 
 
 def _open_cache() -> sqlite3.Connection:

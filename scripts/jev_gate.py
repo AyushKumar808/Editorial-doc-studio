@@ -336,7 +336,8 @@ def screen_photo(
             "decision": "GREY_ZONE",
             "reason": "TYPESAFE_API_KEY blank in .env — using free local fallback",
         }
-    asset, meta, img_sha = prepare_image_b64(image_path, max_side=max_side)
+    effective_max_side = max_side if max_side is not None else (MAX_SIDE if locate_subject else 768)
+    asset, meta, img_sha = prepare_image_b64(image_path, max_side=effective_max_side)
     # Deterministic state ref key for cache stability
     ref_token = "IMG_CANDIDATE_01"
     state = {
@@ -384,9 +385,9 @@ def screen_photo(
             "instructions": f"Locate {locate_subject} in `{ref_token}`.",
         }
 
-    # Include query/narration/choices/locate_subject + image SHA in cache key (independent of UUID)
+    # Include query/narration/choices/locate_subject/size + image SHA in cache key (independent of UUID)
     cache_sig = json.dumps(
-        {"img_sha": img_sha, "q": query, "n": narration, "c": choices or {}, "loc": locate_subject or ""},
+        {"img_sha": img_sha, "q": query, "n": narration, "c": choices or {}, "loc": locate_subject or "", "ms": effective_max_side},
         sort_keys=True, ensure_ascii=False,
     )
     res = _call_systemone(state, questions, assets=assets, has_images_or_box=True, task="screen_photo", cache_sig=cache_sig)
@@ -690,6 +691,7 @@ def audit_shot_plan(plan: dict) -> dict:
     for idx, sh in enumerate(shots):
         sid = str(sh.get("id") or f"s{idx + 1:02d}")
         narration = str(sh.get("narration") or "").strip()
+        gloss = str(sh.get("english_gloss") or "").strip()
         era = str(sh.get("era") or "").strip()
         ai_type = str(sh.get("chosen_type") or "").strip()
         ai_source = str(sh.get("source_hint") or "").strip()
@@ -705,22 +707,25 @@ def audit_shot_plan(plan: dict) -> dict:
 
         # STRICTLY BLIND: do NOT include chosen_type / source_hint / mood / reason inside state!
         state = {"narration_line": narration}
+        if gloss:
+            state["english_gloss"] = gloss
         if era:
             state["era_hint"] = era
+        line_ref = "`english_gloss` (translating `narration_line`)" if gloss else "`narration_line`"
         questions = {
             "best_visual": {
                 "type": "choice",
-                "instructions": "Which single visual format communicates `narration_line` most clearly and authoritatively in a serious documentary?",
+                "instructions": f"Which single visual format communicates {line_ref} most clearly and authoritatively in a serious documentary?",
                 "criteria": VISUAL_TYPE_OPTIONS,
             },
             "best_source": {
                 "type": "choice",
-                "instructions": "Which source category best supplies the asset for `narration_line`?",
+                "instructions": f"Which source category best supplies the asset for {line_ref}?",
                 "criteria": SOURCE_HINT_OPTIONS,
             },
             "mood": {
                 "type": "choice",
-                "instructions": "Which single documentary mood best fits `narration_line`?",
+                "instructions": f"Which single documentary mood best fits {line_ref}?",
                 "criteria": MOOD_OPTIONS,
             },
         }

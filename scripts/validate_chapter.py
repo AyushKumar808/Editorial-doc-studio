@@ -47,10 +47,13 @@ def strip_js_comments(src: str) -> str:
 
 
 # Numeric helpers for Fact-Lock Number Auditor (catches $245 -> $250 rounding on medium models!)
-_RAW_NUM_RE = re.compile(r"(?<![A-Za-z_])(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![A-Za-z0-9_])")
+_RAW_NUM_RE = re.compile(
+    r"(?<![A-Za-z_])(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?=$|[^A-Za-z0-9_]|(?:[KMBTL]|cr|crore|lakh|lac|x|×)(?![A-Za-z0-9_]))",
+    re.I,
+)
 _FORMATTED_STAT_RE = re.compile(
     r"(?:[$₹€£]\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|\d+(?:\.\d+)?)"
-    r"|(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:%|×|x\b|cr\b|crore\b|lakh\b|lac\b|million\b|billion\b|trillion\b|L\b|B\b|M\b|K\b|k\b)"
+    r"|(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:%|×|x\b|cr\b|crore\b|lakh\b|lac\b|million\b|billion\b|trillion\b|T\b|L\b|B\b|M\b|K\b|k\b)"
     r"|(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?))",
     re.I,
 )

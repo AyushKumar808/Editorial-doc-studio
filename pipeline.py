@@ -177,8 +177,9 @@ def transcribe(args):
 
 
 class Build:
-    def __init__(self, p, workers, mode, renderer="auto"):
+    def __init__(self, p, workers, mode, renderer="auto", reuse_render=False):
         self.p, self.workers, self.mode, self.renderer = p, workers, mode, renderer
+        self.reuse_render = reuse_render
         self.out = p / ".studio" / uuid.uuid4().hex
         self.out.mkdir(parents=True)
         self.qa = self.out / "qa"
@@ -215,8 +216,38 @@ class Build:
         self.save()
         return row["passed"]
 
+    def _preflight_advisories(self):
+        free_gb = shutil.disk_usage(self.p).free / (1024 ** 3)
+        if free_gb < 1.5:
+            print(f"WARN | Low free disk space: {free_gb:.2f} GB (< 1.50 GB recommended for renders)", flush=True)
+        audit_p = self.p / "shot_plan_audit.json"
+        plan_p = self.p / "shot_plan.json"
+        if audit_p.is_file():
+            try:
+                aud = read(audit_p)
+                disputed = aud.get("disputed") or []
+                overrides = {}
+                if plan_p.is_file():
+                    for sh in read(plan_p).get("shots") or []:
+                        if plain(sh.get("override_reason")):
+                            overrides[str(sh.get("id"))] = True
+                unresolved = [d.get("id") for d in disputed if str(d.get("id")) not in overrides]
+                if unresolved:
+                    print(
+                        f"WARN | shot_plan_audit.json has {len(unresolved)} DISPUTED shot(s) without override_reason: "
+                        f"{', '.join(str(x) for x in unresolved[:8])} (advisory only — not blocking)",
+                        flush=True,
+                    )
+            except Exception as exc:
+                print(f"WARN | Could not inspect shot_plan_audit.json ({exc})", flush=True)
+        elif plan_p.is_file():
+            print("WARN | shot_plan.json exists without shot_plan_audit.json (run jev_gate.py audit-plan; advisory only)", flush=True)
+        else:
+            print("NOTE | No shot_plan_audit.json (blind Jev critic is advisory-only unless run manually)", flush=True)
+
     def run(self):
         print("Evidence:", self.out, flush=True)
+        self._preflight_advisories()
         self.source = inputs(self.p)
         ok = [self.gate(key, lambda m, fn=fn: fn(self.p, m)) for key, fn in STATIC.items()]
         if not all(ok):
@@ -309,10 +340,62 @@ class Build:
             return "native"
         return "chrome"
 
+    def _visual_hash(self, engine):
+        import hashlib
+        h = hashlib.sha256()
+        h.update(f"visual-reuse-v1:{engine}:{RULES['width']}x{RULES['height']}@{RULES['fps']}:".encode())
+        rels = [
+            "index.html", "captions.js", "timeline_master.js",
+            "assets_registry.js", "facts_registry.js", "data_registry.js", "chapters_registry.js",
+        ]
+        files = [self.p / r for r in rels if (self.p / r).is_file()]
+        if (self.p / "chapters").is_dir():
+            files += sorted((self.p / "chapters").glob("*.js"))
+        if (self.p / "assets").is_dir():
+            files += sorted(
+                f for f in (self.p / "assets").iterdir()
+                if f.is_file() and f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".mp4")
+            )
+        for sf in (SCRIPTS / "doc_engine.js", SCRIPTS / "render_native.mjs", SCRIPTS / "render_parallel.mjs"):
+            if sf.is_file():
+                files.append(sf)
+        if (ROOT / "vendor" / "fonts").is_dir():
+            files += sorted((ROOT / "vendor" / "fonts").glob("*"))
+        for f in files:
+            h.update(f.name.encode("utf-8", errors="replace"))
+            h.update(b":")
+            h.update(digest(f).encode("ascii"))
+            h.update(b"\n")
+        return h.hexdigest()
+
     def render(self, m):
         self.silent = self.out / "silent.mp4"
         dur = max(1.0, float(self.tl["duration"]))
         engine = self._resolve_renderer()
+        vhash = self._visual_hash(engine)
+        last_meta_path = self.p / ".studio" / "last_render.json"
+        if self.reuse_render and last_meta_path.is_file():
+            try:
+                last = read(last_meta_path)
+                prev_mp4 = self.p / ".studio" / last["run"] / "silent.mp4"
+                if (
+                    last.get("visual_inputs_sha256") == vhash
+                    and prev_mp4.is_file()
+                    and digest(prev_mp4) == last.get("silent_sha256")
+                ):
+                    shutil.copy2(prev_mp4, self.silent)
+                    m.update(
+                        silent_sha256=last["silent_sha256"],
+                        visual_inputs_sha256=vhash,
+                        renderer=engine,
+                        reused_render=True,
+                        reused_from=last["run"],
+                    )
+                    print(f"REUSED silent.mp4 from {last['run']} (visual hash matched)", flush=True)
+                    return
+                print("REUSE REJECTED (visual inputs or cached silent.mp4 changed) -> re-rendering", flush=True)
+            except Exception as exc:
+                print(f"REUSE REJECTED ({exc}) -> re-rendering", flush=True)
         chunk_sec = max(8, min(20, math.ceil(dur / self.workers))) if self.workers > 1 else 60
         if engine == "native":
             self.invoke(
@@ -354,10 +437,17 @@ class Build:
                 "--preset",
                 "fast",
             )
-        m["silent_sha256"] = digest(self.silent)
+        s_sha = digest(self.silent)
+        m["silent_sha256"] = s_sha
+        m["visual_inputs_sha256"] = vhash
         m["renderer"] = engine
+        m["reused_render"] = False
         m["chunk_sec"] = chunk_sec
         m["workers"] = self.workers
+        write(
+            last_meta_path,
+            dict(run=self.out.name, silent_sha256=s_sha, visual_inputs_sha256=vhash, renderer=engine),
+        )
 
     def sound(self, m):
         p = self.p
@@ -537,6 +627,7 @@ def main():
     parser.add_argument("--model", default="base")
     parser.add_argument("--mode", choices=["body", "hook"], default="body")
     parser.add_argument("--renderer", choices=["auto", "native", "chrome"], default="auto")
+    parser.add_argument("--reuse-render", action="store_true", help="Reuse last silent.mp4 when visual_inputs_sha256 matches byte-for-byte")
     args = parser.parse_args()
     args.project = args.project.resolve()
     os.environ["EXPLAINER_PYTHON"] = PY
@@ -557,7 +648,7 @@ def main():
         transcribe(args)
         return 0
     require(not (args.project / ".studio").is_symlink(), "Unsafe .studio directory")
-    return Build(args.project, args.workers, args.action, renderer=args.renderer).run()
+    return Build(args.project, args.workers, args.action, renderer=args.renderer, reuse_render=args.reuse_render).run()
 
 
 if __name__ == "__main__":

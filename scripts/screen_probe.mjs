@@ -33,6 +33,7 @@ export function screenProbe({time, files, videoUrls = {}}) {
   };
   function sample() {
     window.seekTo(time);
+    ctx.clearRect(0, 0, 160, 90);
     draw.call(ctx,canvas,0,0,160,90);
     return ctx.getImageData(0,0,160,90).data;
   }

@@ -221,6 +221,25 @@ if (!noTargets && !noCombined && fs.existsSync(combinedPath)) {
   try { combined = JSON.parse(fs.readFileSync(combinedPath, "utf-8")); } catch { combined = {}; }
 }
 
+const hostLastHit = new Map();
+async function gotoWithRetry(page, url, opts, retries = 3) {
+  const host = new URL(url).hostname.toLowerCase();
+  for (let attempt = 0; attempt < retries; attempt++) {
+    const gap = 450 - (Date.now() - (hostLastHit.get(host) || 0));
+    if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+    hostLastHit.set(host, Date.now());
+    const resp = await page.goto(url, opts);
+    const status = resp ? resp.status() : 200;
+    if ([429, 502, 503, 504].includes(status) && attempt < retries - 1) {
+      const ra = parseFloat(resp.headers()["retry-after"] || "");
+      const waitMs = Number.isFinite(ra) && ra > 0 ? Math.min(12000, ra * 1000) : Math.min(12000, 1500 * (2 ** attempt));
+      await new Promise((r) => setTimeout(r, waitMs));
+      continue;
+    }
+    return resp;
+  }
+}
+
 const browser = await launchHeadlessBrowser();
 let failed = 0;
 let targetsWritten = 0;
@@ -234,7 +253,7 @@ try {
     try {
       if (!/^[a-zA-Z0-9_-]+$/.test(pg.id || "")) throw Error("Invalid source id");
       assertHttpUrl(pg.url);
-      const resp = await page.goto(pg.url, { waitUntil: "domcontentloaded", timeout: 30000 });
+      const resp = await gotoWithRetry(page, pg.url, { waitUntil: "domcontentloaded", timeout: 30000 });
       if (resp && resp.status() >= 400) {
         throw new Error(`HTTP ${resp.status()}`);
       }

@@ -336,6 +336,7 @@ def main():
     p.add_argument("--tinyasr-lib", help="Path to built tinyasr shared library (.dll/.so/.dylib)")
     p.add_argument("--tinyasr-model", help="Path to uncompressed tinyasr .tzf model file")
     p.add_argument("--tinyasr-vad", help="Path to uncompressed silero_vad.onnx file")
+    p.add_argument("--no-auto-upgrade", action="store_true", help="Disable automatic 'small' model retry on GARBLED_SCRIPT segments")
     args = p.parse_args()
 
     if args.audit_only:
@@ -391,6 +392,46 @@ def main():
             os.rmdir(tmp_dir)
 
     all_segs, dropped = sanitize_segments(raw_segs, dur)
+
+    # Auto-upgrade garbled tiny/base Whisper chunks to 'small' so Hindi/Hinglish never ships Korean/Arabic gibberish.
+    auto_upgraded = []
+    if not args.no_auto_upgrade and engine in ("faster-whisper", "openai-whisper") and args.model in ("tiny", "base"):
+        pre_flags = [fl for fl in audit_transcript(all_segs, dur)["flags"] if fl["type"] == "GARBLED_SCRIPT"]
+        if pre_flags:
+            up_tmp = tempfile.mkdtemp(prefix="doc_asr_up_")
+            try:
+                for fi, fl in enumerate(pre_flags):
+                    a0 = max(0.0, float(fl["t0"]) - 0.2)
+                    a1 = min(dur, float(fl["t1"]) + 0.2)
+                    if a1 - a0 < 0.3:
+                        continue
+                    idx_match = [
+                        k for k, s in enumerate(all_segs)
+                        if abs(s["start"] - fl["t0"]) < 0.15 and abs(s["end"] - fl["t1"]) < 0.15
+                    ]
+                    if not idx_match:
+                        continue
+                    up_wav = os.path.join(up_tmp, f"u{fi}.wav")
+                    subprocess.run([
+                        "ffmpeg", "-y", "-ss", f"{a0:.2f}", "-t", f"{a1 - a0:.2f}",
+                        "-i", args.audio, "-ar", "16000", "-ac", "1", up_wav
+                    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    _, up_segs = _run_chunk((fi, up_wav, a0, engine, "small", args.lang, prompt, None, None, None))
+                    up_clean, _ = sanitize_segments(up_segs, dur)
+                    if up_clean and not any(x["type"] == "GARBLED_SCRIPT" for x in audit_transcript(up_clean, dur)["flags"]):
+                        joined = " ".join(s["text"].strip() for s in up_clean if s["text"].strip())
+                        target_i = idx_match[0]
+                        old_txt = all_segs[target_i]["text"]
+                        all_segs[target_i]["text"] = joined
+                        all_segs[target_i]["words"] = [w for s in up_clean for w in (s.get("words") or [])]
+                        auto_upgraded.append({"t0": round(a0, 2), "t1": round(a1, 2), "old": old_txt[:60], "new": joined[:80]})
+            finally:
+                for fn in os.listdir(up_tmp):
+                    os.unlink(os.path.join(up_tmp, fn))
+                os.rmdir(up_tmp)
+            if auto_upgraded:
+                print(f"AUTO-UPGRADED {len(auto_upgraded)} garbled segment(s) using model='small'", flush=True)
+
     all_words = [w for s in all_segs for w in (s.get("words") or [])]
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -404,6 +445,7 @@ def main():
         "model": args.model if engine != "tinyasr" else os.path.basename(args.tinyasr_model or os.environ.get("TINYASR_MODEL", "tinyasr")),
         "duration": round(dur, 3),
         "language": args.lang,
+        "auto_upgraded_segments": auto_upgraded,
         "segments": all_segs,
         "words": all_words,
     }

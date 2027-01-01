@@ -686,3 +686,53 @@
   - **Full End-to-End 13-Gate Live Proof (`projects/india-china-v3`, run `dc31ee9f95ef4df28c15566535186afd`):** Real Pixabay 1080p drone video (`china_port_broll.mp4`, `11.6–15.6s`) passed **13/13 gates (`READY_FOR_REVIEW`)** via `pipeline.py run --workers 4 --renderer native` (`4m 35s`, `45` sampled frames, `warnings=0`, `sampled_real=78.4%`, `1440` decoded frames, `-14.1 LUFS / -2.1 dBTP`, `bellergy (via Pixabay)` credited in `CREDITS.txt`).
   - **Verified real motion & chunk boundary inside encoded `candidate.mp4`:** `12.0s -> 13.6s` `mean_abs_diff=18.42`, `13.6s -> 14.8s` `12.85`, cross-chunk `14.8s -> 15.1s` (across `15.0s` worker seam) `9.13` (vs jump-to-start `12.0s -> 15.1s = 19.34`); visually inspected `broll_motion_sheet.jpg`, `qa_sheet_1.jpg`, and `verify.jpg`.
   - **DO NOT** put `.mp4` files inside `ASSET_FILES` (breaks Chrome `loadImages()`; keep them in `VIDEO_ASSETS`), **DO NOT** dump extracted raw frame folders to disk inside `render_native.mjs`, and **DO NOT** ignore unknown keys in `_compile_sfx_hit()`.
+
+
+---
+
+## 38. P1 Hardening Sprint — Jev 768px Screening + `english_gloss`, HTTP `429` Backoff, Drift-Safe Capture Checks, `--reuse-render`, Whisper `small` Auto-Retry & Shorthand Unit Regex
+
+- **Problem kya aa rhi thi:**
+  1. `jev_gate.py` sent still photos at `MAX_SIDE=1568` (`10k–23k tok/img`) even when `box` coords weren't requested, and `audit-plan` had no `english_gloss` slot for Hinglish lines (driving ~75% false `DISPUTED` splits).
+  2. `media_hub.py` and `capture_screenshots.mjs` had zero/minimal retry & per-host rate spacing on `HTTP 429`/`5xx`.
+  3. `studio/sources.py` `compare_capture()` broke on minor live Wikipedia banner/typo shifts (`mean >= 6`) even when every linked fact quote stayed verbatim on the live page.
+  4. `pipeline.py run` had no hash-locked way to reuse `silent.mp4` during audio-only iterations.
+  5. `transcribe_words.py` defaulted to `base` and only reported `GARBLED_SCRIPT` flags without retrying garbled chunks with `small`.
+  6. `validate_chapter.py` missed shorthand suffixes (`$18.73T`, `3.76T`, `3.91B`, `5.0x`).
+  7. `check_pacing.py` only warned on repeated `layout`, not repeated `kind` streaks or single-bucket dominance.
+- **Kya kiya:**
+  - **`scripts/jev_gate.py` + `references/visual-decision-rules.md`:** Lowered default photo screening resolution to `768px` (`1568px` retained ONLY when `locate_subject` box coords are requested; `ms` included in cache key); added optional blind-safe `english_gloss` field in `audit_shot_plan()`.
+  - **`scripts/media_hub.py` + `scripts/capture_screenshots.mjs`:** Added per-host minimum spacing (`0.4s` / `450ms`) and exponential backoff retries (`3` attempts, honoring `Retry-After`) on `HTTP 429/502/503/504`.
+  - **`studio/sources.py`:** Verified linked verbatim quotes BEFORE `compare_capture()`; allows `6.0 <= mean_delta < 18.0` banner/layout drift ONLY when all linked quotes match verbatim (recorded transparently in `metrics["capture_drift_warnings"]`); keeps `mean_delta >= 18.0` and missing quotes hard-blocked.
+  - **`pipeline.py`:** Added `--reuse-render` with SHA-256 `visual_inputs_sha256` hash (`chapters/*.js`, `index.html`, `captions.js`, registries, visual `assets/*`, `doc_engine.js`, renderers, bundled fonts) saved in `.studio/last_render.json`; skips render cleanly only on exact hash + `silent.mp4` SHA-256 match, rejecting loudly on any visual change.
+  - **`scripts/transcribe_words.py`:** Added automatic `model='small'` retry on `GARBLED_SCRIPT` segments when running `tiny`/`base` Whisper (`--no-auto-upgrade` opt-out); replaces only when upgraded text passes with zero `GARBLED_SCRIPT` flags and logs `auto_upgraded_segments`.
+  - **`scripts/validate_chapter.py`:** Updated `_RAW_NUM_RE` and `_FORMATTED_STAT_RE` to parse `$18.73T`, `3.76T`, `3.91B`, `5.0x`, `₹43.3L`, `12.5Cr` cleanly without forcing spaces.
+  - **`scripts/check_pacing.py`:** Added non-blocking `WARN:` advisories for `3+ consecutive identical kind` and `> 75%` single-bucket dominance (`len(shots) >= 6`).
+- **Kyun kiya:**
+  - Slashes Jev screening token cost ~3–4× on long films, cuts Hinglish false disputes, prevents flaky `429`/Wikipedia-banner build breaks without loosening anti-swap safety, makes audio tweaks instant without risking stale renders, auto-repairs garbled Hindi/Hinglish Whisper chunks, removes regex friction, and flags monotonous shot-type mixes without blocking history documentaries.
+- **Verified & DO NOT:**
+  - Verified: `py_compile` (7 files) + `node --check capture_screenshots.mjs`; all 6 focused P1 checks PASS (`validate_chapter` shorthand units, `check_pacing` advisories, `compare_capture` drift separation, `media_hub` `429` retry, `jev_gate` `max_side=[768, 1568]` + blind `english_gloss`, `pipeline._visual_hash` deterministic); `unittest discover -s tests` -> `21/22` pass (only pre-existing `test_protected_publication` missing `openssl`).
+  - **Honest note:** Live `transcribe_words.py` `small` auto-upgrade was syntax-verified (not triggered on a synthetic garbled audio clip in this pass), and `adapter_pexels_photo`/`adapter_unsplash_photo` keep their separate auth `urlopen` calls untouched until keyed testing.
+  - **DO NOT** allow `mean_delta >= 18.0` or unverified quotes in `compare_capture()`, **DO NOT** weaken `_visual_hash()` by dropping `chapters/*.js` or `captions.js`, and **DO NOT** include `chosen_type` inside `audit_shot_plan()`'s Jev state.
+
+
+---
+
+## 39. P2 Hardening Sprint — Golden E2E Smoke Test, Devanagari Variable-Weight Parity (`0.92/255`), `screen_probe` Clear Bug Fix & Preflight Advisories
+
+- **Problem kya aa rhi thi:**
+  1. No single fast command exercised `photo + video (.mp4) + drawDeclassifiedDoc + map + chart + Devanagari + SFX guards + --reuse-render` together, allowing phase drift to slip through unnoticed.
+  2. Devanagari conjunct shaping (`प्रक्रिया`, `आर्थिक`, `विश्वविद्यालय`, `फ़ैसलों`) had not been parity-tested head-to-head between Node `@napi-rs/canvas` (Skia+HarfBuzz) and Headless Chrome (Blink+HarfBuzz).
+  3. **`screen_probe.mjs` real hidden bug (caught by golden smoke test!):** `mini` canvas was never cleared via `ctx.clearRect(0, 0, 160, 90)` before redrawing `canvas`; because `vendor/stage.js` calls `clearRect` (transparent) and `templates/index.html` did not fill opaque `#0D0F14`, hiding an opaque full-bleed photo/video without `drawPlate()` left stale pixels on `mini` and reported `0%` visible evidence!
+  4. `pipeline.py run` gave no free-disk advisory (`< 1.5 GB`) and no transparent note showing `shot_plan_audit.json` is advisory-only (unresolved `DISPUTED` shots without `override_reason`).
+- **Kya kiya:**
+  - **`scripts/smoke_test_e2e.py` (NEW):** Reusable ~25s offline golden smoke test verifying 8 invariants end-to-end (unknown SFX key `"at"` blocked, `uisfx:*` blocked, `$18.73T / 3.91B / 5.0x` parsing, `whoosh_2.mp3` mono correlation `>= 0.95`, `VIDEO_ASSETS` split, `qa_project`/`screen_probe` pixel-suppression evidence on photo + `.mp4` video + `proof:smoke_doc` + map + chart, `render_native.mjs` BT.709 1080p + live video motion, and `pipeline._visual_hash` 1-byte invalidation), with auto temp cleanup.
+  - **`scripts/screen_probe.mjs` & `templates/index.html`:** Added `ctx.clearRect(0, 0, 160, 90);` inside `sample()` and opaque `ctx.fillStyle = "#0D0F14"; ctx.fillRect(0, 0, W, H);` in `templates/index.html` (exact parity with `render_native.mjs`).
+  - **`pipeline.py` (`_preflight_advisories`):** Warns cleanly on `< 1.50 GB` free disk and reports unresolved `DISPUTED` shots lacking `override_reason` in `shot_plan_audit.json` (or notes explicitly when `shot_plan_audit.json` is absent).
+- **Kyun kiya:**
+  - Prevents future phase drift with one fast 25-second test, confirms zero Devanagari shaping drop on native Skia, fixes a real `screen_probe.mjs` false-zero bug on full-bleed shots, and keeps disk/governance state transparent before rendering.
+- **Verified & DO NOT:**
+  - Verified **Devanagari variable-weight `700` parity (`Skia` vs `Chrome`, `{ weight: "100 900" }`):** **`mean_abs_diff = 0.92/255`** across `प्रक्रिया · आर्थिक · विश्वविद्यालय · फ़ैसलों की असली क़ीमत किसने चुकाई?` (matras, reph, nukta, conjuncts crisp & identical; visually inspected `devanagari_compare.png`).
+  - Verified **`python scripts/smoke_test_e2e.py`:** **`8/8 PASS` in `25s`** (`whoosh_2 corr=1.0000`, `hard=0`, `render_native` BT.709 `mean_abs_diff=6.32`, 1-byte `captions.js` hash invalidated).
+  - Verified `python -m unittest discover -s tests` after edits (`21/22` pass — only pre-existing `test_protected_publication` missing `openssl`).
+  - **DO NOT** remove `ctx.clearRect(0, 0, 160, 90)` from `screen_probe.mjs`'s `sample()`, and **DO NOT** pass `FontFace` without `{ weight: "100 900" }` when comparing variable fonts in Chrome vs Skia.

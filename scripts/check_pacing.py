@@ -160,11 +160,37 @@ def check_chapter(cid: str, start: float, end: float, shots: list[dict], bridge_
     if end - float(ordered[-1]["end"]) > 0.5:
         errs.append(f"[{cid} ({mode})] Chapter tail gap: last shot ends at {float(ordered[-1]['end']):.2f}s (chapter end {end:.2f}s)")
 
+    # Soft visual-variety advisories (WARN only — never wrongly blocks history/data-heavy topics)
+    warns = []
+    kind_streak = 1
+    prev_kind = None
+    kind_counts: dict[str, int] = {}
+    for s in ordered:
+        kd = (s.get("kind") or "").lower().strip()
+        if not kd:
+            kind_streak = 1
+            prev_kind = None
+            continue
+        kind_counts[kd] = kind_counts.get(kd, 0) + 1
+        if kd == prev_kind:
+            kind_streak += 1
+            if kind_streak == 3:
+                warns.append(f"[{cid} ({mode})] 3+ consecutive '{kd}' shots near t={float(s['t']):.1f}s (mix in proof/map/chart/video for retention)")
+        else:
+            kind_streak = 1
+        prev_kind = kd
+    if len(ordered) >= 6:
+        top_kind, top_n = max(kind_counts.items(), key=lambda kv: kv[1], default=("", 0))
+        if top_kind and (top_n / len(ordered)) > 0.75:
+            warns.append(f"[{cid} ({mode})] {top_n}/{len(ordered)} shots ({100*top_n/len(ordered):.0f}%) are '{top_kind}' — consider mixing another visual bucket")
+
     status = "FAIL" if errs else "PASS"
     print(
         f"{status:4s} | {cid:10s} [{mode:4s}] | {dur:5.1f}s | {len(shots):2d} cuts (avg {avg_cut:4.1f}s, {min_shot:3.1f}..{max_shot:4.1f}s) "
         f"| SFX {sfx_pm:4.1f}/m | Flash {flash_pm:4.1f}/m | Shake {shake_pm:3.1f}/m | Media {media_pm:4.1f}/m"
     )
+    for w in warns:
+        print(f"  WARN | {w}")
     return errs
 
 
