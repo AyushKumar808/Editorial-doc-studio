@@ -1,5 +1,6 @@
 {
   "title": "REPLACE WITH VIDEO TITLE",
+  "genre": "documentary",
   "duration": 120.0,
   "full_video_offset": 0.0,
   "story_anchor": {
@@ -33,7 +34,7 @@
       "arc_role": "REPLACE: How this chapter advances/callbacks to the hook",
       "opening_plate": "slate",
       "closing_plate": "paper",
-      "hero_style": "official_map + iso_bars + archival_split",
+      "hero_style": "parchment_map + flat_bar_chart + style4_dossier + full_bleed_broll",
       "bridge_in": "matches ch00 slate closing frame"
     }
   ]

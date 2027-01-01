@@ -6,7 +6,9 @@
 - **Default Hero Accent A (`PAL.accentA`):** Vermilion `#C8322D` / Dark `#8F1F1B` / Glow `#E85A4F`
 - **Default Hero Accent B (`PAL.accentB`):** Deep Saffron `#D97706` / Dark `#9A4F04` (+ Teal `#0E7C7B` `PAL.accentTeal` for institutions/neutral data)
 - **Proof Highlight:** Marker Gold `#FFDA36` / `#F2B705` (active emphasis only)
-- **Tactile Plates (rotate per act — never one flat dark UI):** `paper` (`#F2ECE0`), `ledger` (`#F6F3EC`), `slate` (`#112432`), `charcoal` (`#181B21`), `blueprint` (`#10283D`), `steel` (`#151921`, *note: currently rendered via charcoal fallback in `drawPlate`*).
+- **Tactile Plates & Zero-Box Surfaces (rotate per act — NEVER repeat one flat dark UI or blue grid!):**
+  - *Light Editorial (default proofs, dossiers, charts, maps):* textured ivory `drawIvoryBackdrop()` (`#F5F0E3` → `#E7DEC8`), `paper` (`#F2ECE0`), `ledger` (`#F6F3EC`), parchment map (`#D3DFE5`/`#E8DEC8`).
+  - *Dark Cinema (real B-roll/photo heroes & rare silence cards):* dark-graded `videoId`/`bgImg` under `drawBareTitle()`, neutral matte charcoal (`#121417`–`#181B21`), `editorial_dark` atlas (`#1A1F26`/`#262B33`). *(Legacy `slate`/`blueprint` blue grids are discouraged for new documentary films.)*
 
 ## 2. Typography (Bundled OFL Variable Fonts — `vendor/fonts/`)
 - Display / Numbers / Stamps: `"Oswald"` (`200–700`, Hindi fallback `"Noto Sans Devanagari"`)
@@ -14,10 +16,27 @@
 - Sans / Subtitles (Hindi-safe): `"Inter", "Noto Sans Devanagari"` (zero extra `letterSpacing` on Devanagari!)
 - Dates / Kickers / URLs / Sources: `"JetBrains Mono"` (tabular, tracked uppercase)
 
+## 2B. 6-Style Unified Channel System (Zero-Box Standard — Light & Dark)
+> Rotate styles to match the spoken beat. **Hard invariant:** Zero fake browser bars, zero macOS dots, zero floating black boxes around map pins, zero rounded dark pills for lower-thirds, chapter bugs, or subtitles.
+1. **Full-Bleed Hero Title (`drawBareTitle` w/ `videoId`/`bgImg`):** *~90% of hero titles* — desaturated dark-graded real photo or moving `.mp4` B-roll + centered/left Oswald headline + hairline rule.
+2. **Rare Silence / Chapter Break (`drawBareTitle` w/ `silenceCard: true`):** *Max `1–2×` per 10-min film (`2–3s` hold)* — matte charcoal `#121417` for dramatic pauses or act breaks only.
+3. **Style 4 Split Dossier (`drawSplitDossier`):** Warm ivory paper, crisp B&W archival portrait/video (`subjectBox` face-safe), macro `proofImg` strip with yellow highlight, bare big stats strip.
+4. **Macro-Zoom Editorial Proof (`drawEditorialProof`):** Frameless paper excerpt, camera dives onto the active sentence, dimmed context, soft yellow multiply sweep, bare corner citation.
+5. **Parchment / Dark Atlas (`drawContinuousMapShot`):** Default `theme: "parchment"` (warm ocean, beige land, crisp ink borders, `pinBg: null`, leader lines); `"editorial_dark"` for night geopolitics.
+6. **Print Data Graphics (`drawFlatBarChart` & `drawLineChart` w/ `printStyle: true`):** Economist/FT flat 2D bars + direct-label curves with `turningPoints[]` pins & gradient fills (never 3D `drawIsoBar` clip-art).
+
+### Topic Cheat Sheet (Soft Targets — Override Freely If Script Demands!)
+| `genre` | Recommended Mix |
+| :--- | :--- |
+| `documentary` *(default)* | Full-bleed B-roll/photo titles, Style 4 dossiers, parchment maps, macro proofs, flat print charts |
+| `geopolitics` | `editorial_dark` & parchment maps, full-bleed B-roll, `drawEditorialProof`, restrained `1–2` silence breaks |
+| `history_archive` | Heavy ivory `drawSplitDossier`, B&W Ken Burns + `drawMinimalLowerThird`, `drawDeclassifiedDoc`, serif quotes |
+| `economy_data` | `drawLineChart` (`turningPoints`), `drawFlatBarChart`, `drawCounter`, crisp full-bleed industrial B-roll |
+
 ## 3. Aspect-Safe Media Framing
-- **Portrait photos (`ratio < 1.1`):** Never stretch full-bleed `16:9` — frame in `drawPhotoPrint(...)` over a softly blurred desaturated backdrop.
+- **Portrait photos (`ratio < 1.1`):** Never stretch full-bleed `16:9` — frame in `drawSplitDossier(...)` (preferred) or `drawPhotoPrint(...)` over a softly blurred desaturated backdrop.
 - **Landscape photos (`ratio >= 1.25`):** Full-bleed `drawCover(...)` + gentle Ken Burns (`1.04 → 1.18`); history `grayscale(1) contrast(1.24) sepia(0.14)` / modern `contrast(1.15) saturate(1.12)` (or `gradeFilter(mood)`).
-- **Live screenshots (`1920×1200`):** `drawScreenshotSpotlight(...)` (warm `#F6F2E8` paper wash, subtle tilt `±0.012 rad`, zoom `1.0 → 1.07`, **borderless soft yellow** `multiply` highlighter sweeps — Nitish Rajput / Vox editorial look, never harsh red borders; optional `dimOthers: 0.24` for spotlight focus).
+- **Live screenshots (`1920×1200`):** Prefer **`drawEditorialProof(...)`** (frameless ivory excerpt, macro zoom locked on active line, dimmed context, soft yellow multiply sweep, **zero browser bar**). Legacy `drawScreenshotSpotlight(...)` is retained for backward compatibility only.
 
 ## 4. Pacing & Restraint Targets (SSOT — Enforced by `check_pacing.py`)
 
@@ -36,8 +55,9 @@
 - Finish every shot with `drawCinemaOverlay(ctx, t, dark, leakStrength)` (or `applyColorGrade` with grain/vignette).
 
 ## 5. Subtitles & Safe Area
-- Reserve `y: 930..1080` strictly for `drawDocSubtitle(...)` (`28px`, 1–2 line dark-frosted pill; `?nocap=1` disables).
-- Keep titles, stamps, map pins, and source tags inside `x: 96..1824, y: 72..905`.
+- Reserve `y: 930..1080` strictly for `drawDocSubtitle(...)` (`28px`, default `variant: "scrim"` feathered bottom gradient — zero chunky rounded pill! Set `dark: false` on light ivory scenes if desired; `?nocap=1` disables).
+- Minimalist `chapterBug` sits in the top-right corner (hairline + tracked mono label + numeral; set `window.CHAPTER_BUG_DARK = false` on bright paper chapters).
+- Keep titles, stamps, map pins, citations, and source tags inside `x: 96..1824, y: 72..905`.
 
 ## 6. Hard Technical Guardrails
 - **Rubber stamp contrast:** `drawRubberStamp(..., { backing: true })` uses a light cream plaque — **never** pass `PAL.goldBright`; use `PAL.china`, `PAL.ink`, or `PAL.emerald`.

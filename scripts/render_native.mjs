@@ -406,22 +406,31 @@ async function runSingleChunkWorker(opts) {
   function chapterBug(t) {
     if (t < 3.0 || t > DURATION - 4.0) return;
     let label = "";
-    for (const [ts, name] of CHAPTERS) { if (t >= ts) label = name; }
+    let idx = 0;
+    for (let i = 0; i < CHAPTERS.length; i++) {
+      if (t >= CHAPTERS[i][0]) { label = CHAPTERS[i][1]; idx = i + 1; }
+    }
     if (!label) return;
+    // Zero-Box minimalist corner bug (exact parity with templates/index.html)
+    const dark = globalThis.window?.CHAPTER_BUG_DARK !== false;
+    const numStr = String(idx).padStart(2, "0");
+    const txtCol = dark ? "rgba(245,242,235,0.68)" : "rgba(24,27,33,0.52)";
+    const ruleCol = dark ? "rgba(245,242,235,0.28)" : "rgba(24,27,33,0.22)";
+    const numCol = dark ? PAL.accentAGlow : PAL.accentA;
     ctx.save();
-    ctx.font = `700 14px ${FONT.mono}`;
-    if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px";
-    const tw = Math.min(560, ctx.measureText(label).width);
-    const bw = Math.max(160, tw + 34);
-    const bx = W - bw - 42;
-    ctx.globalAlpha = 0.78;
-    ctx.fillStyle = "rgba(10,13,18,0.68)";
-    ctx.beginPath(); ctx.roundRect(bx, 28, bw, 34, 6); ctx.fill();
-    ctx.fillStyle = PAL.goldBright; ctx.fillRect(bx, 28, 5, 34);
+    ctx.strokeStyle = ruleCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(W - 96 - 150, 56); ctx.lineTo(W - 96 - 40, 56); ctx.stroke();
     ctx.restore();
-    stage.drawText(label, bx + 18, 46, {
-      size: 14, weight: 700, family: FONT.mono, color: "#F8FAFC",
-      baseline: "middle", letterSpacing: 1.5, maxWidth: bw - 26, decorative: true,
+    stage.drawText(numStr, W - 96, 56, {
+      size: 13, weight: 700, family: FONT.mono, color: numCol,
+      align: "right", baseline: "middle", letterSpacing: 2,
+      shadowBlur: dark ? 8 : 0, shadowColor: "rgba(0,0,0,0.6)", decorative: true,
+    });
+    stage.drawText(label, W - 96 - 164, 56, {
+      size: 12, weight: 600, family: FONT.mono, color: txtCol,
+      align: "right", baseline: "middle", letterSpacing: 2, maxWidth: 420,
+      shadowBlur: dark ? 8 : 0, shadowColor: "rgba(0,0,0,0.6)", decorative: true,
     });
   }
 

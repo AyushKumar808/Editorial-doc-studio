@@ -916,9 +916,11 @@ export function drawDocSubtitle(stage, t, cues, opts = {}) {
   const maxW = opts.maxWidth || 1360;
   const family = opts.family || FONT.sans;
   const wordHighlight = opts.wordHighlight !== false;
-  const highlightColor = opts.highlightColor || PAL.goldBright;
-  const spokenColor = opts.spokenColor || "#FAF8F2";
-  const upcomingColor = opts.upcomingColor || "rgba(250,248,242,0.72)";
+  const variant = opts.variant || "scrim"; // "scrim" (editorial cinema default) | "pill" (legacy)
+  const dark = opts.dark !== false;
+  const highlightColor = opts.highlightColor || (dark ? PAL.goldBright : PAL.accentA);
+  const spokenColor = opts.spokenColor || (dark ? "#FAF8F2" : "#141820");
+  const upcomingColor = opts.upcomingColor || (dark ? "rgba(250,248,242,0.72)" : "rgba(20,24,32,0.58)");
   const highlightBg = opts.highlightBg || null;
   const bg = opts.bg || "rgba(10,13,18,0.82)";
 
@@ -933,7 +935,7 @@ export function drawDocSubtitle(stage, t, cues, opts = {}) {
   const effSize = size * scaleFit;
   const effLineH = lineH * scaleFit;
   const lw = Math.min(maxW, rawLw * scaleFit);
-  const bw = lw + 52;
+  const bw = lw + 56;
   const bh = lines.length * effLineH + 16;
   const bottomEdge = stage.H - 22;
   const cy = bottomEdge - bh * 0.5;
@@ -941,14 +943,31 @@ export function drawDocSubtitle(stage, t, cues, opts = {}) {
   const boxX = stage.W * 0.5 - bw * 0.5;
   const boxY = cy - bh * 0.5 + lift;
   globalThis.__studioTrace?.("subtitle");
-  if (boxY < 928 || boxX < 0 || rawLw*scaleFit > stage.W || boxY+bh > stage.H)
+  if (boxY < 928 || boxX < 0 || rawLw * scaleFit > stage.W || boxY + bh > stage.H)
     globalThis.__studioTrace?.("subtitle-overflow");
 
   ctx.globalAlpha = alpha;
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.roundRect(boxX, boxY, bw, bh, 10);
-  ctx.fill();
+  if (variant === "pill") {
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, bw, bh, 10);
+    ctx.fill();
+  } else {
+    // Subtle feathered cinema scrim (zero chunky rounded box!) — crisp on both B-roll and ivory paper
+    const scH = Math.max(145, bh + 58);
+    const sg = ctx.createLinearGradient(0, stage.H - scH, 0, stage.H);
+    if (dark) {
+      sg.addColorStop(0, "rgba(8,10,14,0)");
+      sg.addColorStop(0.55, "rgba(8,10,14,0.48)");
+      sg.addColorStop(1, "rgba(8,10,14,0.78)");
+    } else {
+      sg.addColorStop(0, "rgba(245,240,227,0)");
+      sg.addColorStop(0.6, "rgba(245,240,227,0.72)");
+      sg.addColorStop(1, "rgba(235,227,208,0.92)");
+    }
+    ctx.fillStyle = sg;
+    ctx.fillRect(0, stage.H - scH, stage.W, scH);
+  }
   ctx.restore();
 
   if (!wordHighlight) {
@@ -970,6 +989,10 @@ export function drawDocSubtitle(stage, t, cues, opts = {}) {
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+  if (variant !== "pill" && dark) {
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = "rgba(0,0,0,0.65)";
+  }
   let wordCursor = 0;
   lines.forEach((ln, li) => {
     const words = ln.split(/\s+/).filter(Boolean);
@@ -1121,7 +1144,8 @@ export function drawCityPin(stage, proj, lon, lat, label, opts = {}) {
     ctx.fillStyle = bg; ctx.fillRect(bx, y + dy - th * 0.5, tw, th); ctx.restore();
     stage.drawText(label, bx + tw * 0.5, y + dy, { size, weight: 700, family: FONT.display, color: textColor, align: "center", baseline: "middle", alpha, role: "pin" });
   } else {
-    stage.drawText(label, x + dx, y + dy, { size, weight: 700, family: FONT.display, color: textColor, align, baseline: "middle", alpha, shadowBlur: 8, shadowColor: "rgba(0,0,0,0.7)", role: "pin" });
+    const isLightTxt = /^#?[fFeEdDcC]/.test(String(textColor).trim()) || String(textColor).includes("255");
+    stage.drawText(label, x + dx, y + dy, { size, weight: 700, family: FONT.display, color: textColor, align, baseline: "middle", alpha, letterSpacing: _hasDevanagari(label) ? 0 : 1.2, shadowBlur: isLightTxt ? 8 : 0, shadowColor: "rgba(0,0,0,0.7)", role: "pin" });
   }
 }
 
@@ -1154,47 +1178,141 @@ export function drawIsoBar(stage, x, baseY, w, d, h, topCol, leftCol, rightCol, 
 
 export function drawLineChart(stage, rect, seriesList, xTicks, yTicks, progress, opts = {}) {
   globalThis.__studioTrace?.("chart");
-  const { dark = false, xMin = 0, xMax = 1, yMin = 0, yMax = 100, unitPrefix = "", unitSuffix = "" } = opts;
+  const {
+    dark = false,
+    xMin = 0, xMax = 1, yMin = 0, yMax = 100,
+    unitPrefix = "", unitSuffix = "",
+    turningPoints = [],
+    printStyle = true,
+  } = opts;
   const ctx = stage.ctx, p = clamp(progress, 0, 1);
-  const gridCol = dark ? "rgba(255,255,255,0.10)" : "rgba(23,26,31,0.11)";
-  const axisCol = dark ? "rgba(255,255,255,0.40)" : "rgba(23,26,31,0.45)";
-  const textCol = dark ? "rgba(255,255,255,0.68)" : PAL.muted;
+  const gridCol = dark ? "rgba(255,255,255,0.10)" : "rgba(20,24,32,0.11)";
+  const axisCol = dark ? "rgba(255,255,255,0.44)" : "rgba(20,24,32,0.56)";
+  const textCol = dark ? "rgba(255,255,255,0.68)" : "#574F43";
   const mapX = (vx) => rect.x + ((vx - xMin) / (xMax - xMin || 1)) * rect.w;
   const mapY = (vy) => rect.y + rect.h - ((vy - yMin) / (yMax - yMin || 1)) * rect.h;
-  ctx.save(); ctx.strokeStyle = gridCol; ctx.lineWidth = 1.2;
+  ctx.save();
   for (const yt of yTicks) {
-    const py = mapY(yt); ctx.beginPath(); ctx.moveTo(rect.x, py); ctx.lineTo(rect.x + rect.w, py); ctx.stroke();
-    stage.drawText(`${unitPrefix}${yt}${unitSuffix}`, rect.x - 16, py, { size: 18, weight: 600, family: FONT.mono, color: textCol, align: "right", baseline: "middle", decorative: true });
+    const py = Math.round(mapY(yt)) + 0.5;
+    const isBase = yt === yMin;
+    ctx.strokeStyle = isBase ? axisCol : gridCol;
+    ctx.lineWidth = isBase ? 1.8 : (printStyle ? 1.0 : 1.2);
+    ctx.beginPath(); ctx.moveTo(rect.x, py); ctx.lineTo(rect.x + rect.w, py); ctx.stroke();
+    stage.drawText(`${unitPrefix}${yt}${unitSuffix}`, rect.x - 16, py, { size: 17, weight: 600, family: FONT.mono, color: textCol, align: "right", baseline: "middle", decorative: true });
   }
-  ctx.strokeStyle = axisCol; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(rect.x, rect.y + rect.h); ctx.lineTo(rect.x + rect.w, rect.y + rect.h); ctx.stroke();
-  for (const xt of xTicks) stage.drawText(String(xt), mapX(xt), rect.y + rect.h + 18, { size: 19, weight: 700, family: FONT.mono, color: textCol, align: "center", baseline: "top", decorative: true });
+  ctx.strokeStyle = axisCol; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.moveTo(rect.x, rect.y + rect.h); ctx.lineTo(rect.x + rect.w, rect.y + rect.h); ctx.stroke();
+  for (const xt of xTicks) {
+    const px = mapX(xt);
+    ctx.strokeStyle = axisCol; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px, rect.y + rect.h); ctx.lineTo(px, rect.y + rect.h + 7); ctx.stroke();
+    stage.drawText(String(xt), px, rect.y + rect.h + 16, { size: 17, weight: 700, family: FONT.mono, color: textCol, align: "center", baseline: "top", decorative: true });
+  }
+
+  // Optional Economist/Vox turning-point annotation pins (e.g. 1978 Deng, 1991 Reforms, 2001 WTO)
+  const drawEnd = xMin + (xMax - xMin) * p;
+  for (const tp of turningPoints || []) {
+    if (tp.x > drawEnd + 0.001) continue;
+    const px = mapX(tp.x);
+    const pyTop = rect.y + (tp.yOffset ?? 36);
+    const col = tp.color || (dark ? PAL.goldBright : PAL.accentA);
+    const tAlpha = smoothstep(tp.x - 0.5, tp.x + 2.5, drawEnd);
+    ctx.save();
+    ctx.globalAlpha = clamp(tAlpha, 0.2, 1);
+    ctx.strokeStyle = dark ? "rgba(255,255,255,0.28)" : "rgba(20,24,32,0.28)";
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath(); ctx.moveTo(px, pyTop + 26); ctx.lineTo(px, rect.y + rect.h); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(px, pyTop + 26, 4.2, 0, TAU); ctx.fill();
+    ctx.restore();
+    if (tp.label) {
+      stage.drawText(tp.label, px + 8, pyTop, { size: 13, weight: 700, family: FONT.mono, color: col, baseline: "top", alpha: clamp(tAlpha, 0.2, 1), letterSpacing: 1.1 });
+    }
+    if (tp.sub) {
+      stage.drawText(tp.sub, px + 8, pyTop + 17, { size: 13, style: "italic", family: FONT.serif, color: textCol, baseline: "top", alpha: clamp(tAlpha, 0.2, 1) });
+    }
+  }
+
+  // First pass: curves & gradient area fills; collect endpoint labels for collision avoidance
+  const endLabels = [];
   for (const ser of seriesList) {
     const pts = ser.points; if (!pts || pts.length < 2) continue;
-    const drawEnd = xMin + (xMax - xMin) * p;
     if (ser.fill) {
-      ctx.beginPath(); let st = false, lx = rect.x;
+      ctx.beginPath();
+      let st = false, lx = rect.x, minY = rect.y + rect.h;
       for (let i = 0; i < pts.length; i++) {
         const [vx, vy] = pts[i];
-        if (vx > drawEnd) { if (i > 0) { const [px0, py0] = pts[i - 1], f = (drawEnd - px0) / (vx - px0 || 1); lx = mapX(drawEnd); ctx.lineTo(lx, mapY(lerp(py0, vy, f))); } break; }
-        const mx = mapX(vx), my = mapY(vy); if (!st) { ctx.moveTo(mx, rect.y + rect.h); ctx.lineTo(mx, my); st = true; } else ctx.lineTo(mx, my); lx = mx;
+        if (vx > drawEnd) {
+          if (i > 0) {
+            const [px0, py0] = pts[i - 1], f = (drawEnd - px0) / (vx - px0 || 1);
+            lx = mapX(drawEnd); const my = mapY(lerp(py0, vy, f));
+            minY = Math.min(minY, my); ctx.lineTo(lx, my);
+          }
+          break;
+        }
+        const mx = mapX(vx), my = mapY(vy);
+        minY = Math.min(minY, my);
+        if (!st) { ctx.moveTo(mx, rect.y + rect.h); ctx.lineTo(mx, my); st = true; } else ctx.lineTo(mx, my);
+        lx = mx;
       }
-      ctx.lineTo(lx, rect.y + rect.h); ctx.closePath(); ctx.fillStyle = withAlpha(ser.color, 0.16); ctx.fill();
+      if (st) {
+        ctx.lineTo(lx, rect.y + rect.h); ctx.closePath();
+        const ag = ctx.createLinearGradient(0, minY, 0, rect.y + rect.h);
+        ag.addColorStop(0, withAlpha(ser.color, dark ? 0.24 : 0.18));
+        ag.addColorStop(1, withAlpha(ser.color, 0.01));
+        ctx.fillStyle = ag;
+        ctx.fill();
+      }
     }
-    ctx.beginPath(); ctx.strokeStyle = ser.color; ctx.lineWidth = ser.width || 6; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.strokeStyle = ser.color; ctx.lineWidth = ser.width || (printStyle ? 4.5 : 5.5); ctx.lineCap = "round"; ctx.lineJoin = "round";
     let ex = rect.x, ey = rect.y + rect.h, ev = pts[0][1];
     for (let i = 0; i < pts.length; i++) {
       const [vx, vy] = pts[i];
-      if (vx > drawEnd) { if (i > 0) { const [px0, py0] = pts[i - 1], f = (drawEnd - px0) / (vx - px0 || 1); ev = lerp(py0, vy, f); ex = mapX(drawEnd); ey = mapY(ev); ctx.lineTo(ex, ey); } break; }
+      if (vx > drawEnd) {
+        if (i > 0) {
+          const [px0, py0] = pts[i - 1], f = (drawEnd - px0) / (vx - px0 || 1);
+          ev = lerp(py0, vy, f); ex = mapX(drawEnd); ey = mapY(ev); ctx.lineTo(ex, ey);
+        }
+        break;
+      }
       ex = mapX(vx); ey = mapY(vy); ev = vy; if (i === 0) ctx.moveTo(ex, ey); else ctx.lineTo(ex, ey);
     }
     ctx.stroke();
     if (p > 0.04) {
-      ctx.fillStyle = dark ? "#141820" : "#FAF6EE"; ctx.beginPath(); ctx.arc(ex, ey, 9, 0, TAU); ctx.fill();
-      ctx.fillStyle = ser.color; ctx.beginPath(); ctx.arc(ex, ey, 6, 0, TAU); ctx.fill();
+      ctx.fillStyle = dark ? "#121417" : "#F6F1E5"; ctx.beginPath(); ctx.arc(ex, ey, 8, 0, TAU); ctx.fill();
+      ctx.fillStyle = ser.color; ctx.beginPath(); ctx.arc(ex, ey, 5.2, 0, TAU); ctx.fill();
       if (ser.name) {
-        const lbl = `${ser.name} · ${ser.fmt ? ser.fmt(ev) : unitPrefix + ev.toFixed(1) + unitSuffix}`;
-        stage.drawText(lbl, ex + 14 > rect.x + rect.w - 40 ? ex - 16 : ex + 14, ey + (ser.labelDy || -28), { size: 22, weight: 800, family: FONT.display, color: ser.color, align: ex + 14 > rect.x + rect.w - 40 ? "right" : "left", baseline: "middle" });
+        const valTxt = ser.fmt ? ser.fmt(ev) : `${unitPrefix}${ev.toFixed(1)}${unitSuffix}`;
+        endLabels.push({
+          ex,
+          rawY: ey + (ser.labelDy ?? -4),
+          name: ser.name,
+          valTxt,
+          color: ser.color,
+          alignRight: (ex + 16) > (rect.x + rect.w + 20),
+        });
       }
+    }
+  }
+  // Smart vertical separation so converging curves never collide endpoint labels!
+  endLabels.sort((a, b) => a.rawY - b.rawY);
+  const minGap = 64;
+  for (let i = 1; i < endLabels.length; i++) {
+    if (endLabels[i].rawY - endLabels[i - 1].rawY < minGap && Math.abs(endLabels[i].ex - endLabels[i - 1].ex) < 180) {
+      endLabels[i].rawY = endLabels[i - 1].rawY + minGap;
+    }
+  }
+  for (const lb of endLabels) {
+    const lx = lb.alignRight ? lb.ex - 16 : lb.ex + 16;
+    const align = lb.alignRight ? "right" : "left";
+    const ly = clamp(lb.rawY, rect.y + 8, rect.y + rect.h - 14);
+    if (printStyle) {
+      stage.drawText(String(lb.name).toUpperCase(), lx, ly - 16, { size: 13, weight: 700, family: FONT.mono, color: lb.color, align, baseline: "middle", letterSpacing: 1.6 });
+      stage.drawText(lb.valTxt, lx, ly + 12, { size: 32, weight: 700, family: FONT.display, color: lb.color, align, baseline: "middle" });
+    } else {
+      stage.drawText(`${lb.name} · ${lb.valTxt}`, lx, ly, { size: 22, weight: 800, family: FONT.display, color: lb.color, align, baseline: "middle" });
     }
   }
   ctx.restore();
@@ -2094,16 +2212,40 @@ export function drawContinuousMapShot(ctx, stage, geoData, stops, t, opts = {}) 
       hl[s.iso] = { fill: s.color || PAL.accentA, alpha: a * (s.isoAlpha ?? 0.86) };
     }
   }
-  drawPlate(ctx, opts.plate || "slate", W, H);
+  const theme = opts.theme || "parchment"; // "parchment" (atlas default) | "editorial_dark" | "slate" (legacy)
+  const isParchment = theme === "parchment";
+  const isDarkAtlas = theme === "editorial_dark";
+  if (isParchment) {
+    const oc = ctx.createRadialGradient(W * 0.52, H * 0.48, 120, W * 0.5, H * 0.5, W * 0.72);
+    oc.addColorStop(0, "#D3DFE5");
+    oc.addColorStop(1, "#BAC9D1");
+    ctx.fillStyle = oc;
+    ctx.fillRect(0, 0, W, H);
+  } else if (isDarkAtlas) {
+    const dg = ctx.createRadialGradient(W * 0.5, H * 0.45, 80, W * 0.5, H * 0.5, W * 0.74);
+    dg.addColorStop(0, "#1A1F26");
+    dg.addColorStop(1, "#0E1115");
+    ctx.fillStyle = dg;
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    drawPlate(ctx, opts.plate || "slate", W, H);
+  }
   drawWorldMap(ctx, geoData, proj, {
-    landFill: opts.landFill || "#203647",
-    landStroke: opts.landStroke,
-    landAlpha: opts.landAlpha ?? 0.82,
-    paperMode: Boolean(opts.paperMode),
+    landFill: opts.landFill || (isParchment ? "#E8DEC8" : (isDarkAtlas ? "#262B33" : "#203647")),
+    landStroke: opts.landStroke || (isParchment ? "rgba(84,74,58,0.42)" : (isDarkAtlas ? "rgba(255,255,255,0.14)" : undefined)),
+    landAlpha: opts.landAlpha ?? (isParchment ? 1.0 : 0.86),
+    paperMode: opts.paperMode !== undefined ? Boolean(opts.paperMode) : isParchment,
     wrapLon: opts.wrapLon !== false,
     highlight: hl,
     graticule: opts.graticule ?? true,
   });
+  if (isParchment) {
+    const mv = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.28, W * 0.5, H * 0.5, W * 0.72);
+    mv.addColorStop(0, "rgba(0,0,0,0)");
+    mv.addColorStop(1, "rgba(44,38,28,0.20)");
+    ctx.fillStyle = mv;
+    ctx.fillRect(0, 0, W, H);
+  }
   const wrapCoord = (val) => {
     let v = val;
     while (v - lon > 180) v -= 360;
@@ -2115,13 +2257,33 @@ export function drawContinuousMapShot(ctx, stage, geoData, stops, t, opts = {}) 
     if (s.arcFrom && t >= s.t - 0.9) {
       const ap = eo(prog(t, s.t - 0.9, s.t + 0.2));
       const aLon = opts.wrapLon !== false ? wrapCoord(s.arcFrom[0]) : s.arcFrom[0];
-      drawGeoArc(ctx, proj, [aLon, s.arcFrom[1]], [sLon, s.lat], ap, { color: s.pinColor || PAL.goldBright, width: 4.5 });
+      const arcCol = s.arcColor || (isParchment ? "#141820" : (s.pinColor || PAL.goldBright));
+      drawGeoArc(ctx, proj, [aLon, s.arcFrom[1]], [sLon, s.lat], ap, { color: arcCol, width: isParchment ? 2.8 : 4.2 });
     }
     if (s.label && t >= s.t - 0.25) {
       const alpha = smoothstep(s.t - 0.25, s.t + 0.2, t);
+      const pinBg = opts.pinBg !== undefined ? opts.pinBg : null; // ZERO floating black boxes by default!
+      const textCol = s.textColor || (isParchment ? "#141820" : PAL.white);
+      const [px, py] = proj(sLon, s.lat);
+      const ldx = s.leaderDx ?? 0;
+      const ldy = s.leaderDy ?? 0;
+      if (ldx || ldy) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = isParchment ? "rgba(20,24,32,0.68)" : "rgba(245,242,235,0.65)";
+        ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + ldx, py + ldy); ctx.stroke();
+        ctx.restore();
+      }
       drawCityPin(stage, proj, sLon, s.lat, s.label, {
-        color: s.pinColor || PAL.goldBright,
-        t, alpha, pulse: true, bg: "rgba(12,16,22,0.82)",
+        color: s.pinColor || (isParchment ? PAL.accentA : PAL.goldBright),
+        textColor: textCol,
+        t, alpha, pulse: true,
+        bg: pinBg,
+        align: s.align || (ldx < 0 ? "right" : "left"),
+        dx: ldx ? ldx + (ldx < 0 ? -10 : 10) : 14,
+        dy: ldy || -6,
+        size: s.size || 20,
       });
     }
   }
@@ -2220,4 +2382,726 @@ export function drawDeclassifiedDoc(ctx, stage, img, t, start, end, cropRect, hi
     const sp = prog(t, start + 0.32, start + 0.58);
     if (sp > 0) drawRubberStamp(stage, stamp, W - 290, 150, sp, { color: PAL.accentA, angle: -0.11, size: 34, backing: true });
   }
+}
+
+// =====================================================================
+// ZERO-BOX EDITORIAL CINEMA KIT (Dhruv Rathee × Nitish Rajput × Vox ×
+// Johnny Harris × The Economist standard — ZERO browser bars / box spam!)
+// =====================================================================
+
+// Warm textured archival ivory paper backdrop (cached once per worker — zero blue grid!).
+const _ivoryCache = new Map();
+export function drawIvoryBackdrop(ctx, opts = {}) {
+  const W = opts.W ?? 1920, H = opts.H ?? 1080;
+  const warmTint = opts.warmTint || "#F5F0E3";
+  const edgeTint = opts.edgeTint || "#E7DEC8";
+  const key = `${W}x${H}_${warmTint}_${edgeTint}`;
+  if (!_ivoryCache.has(key)) {
+    const c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const g = c.getContext("2d");
+    const gr = g.createRadialGradient(W * 0.45, H * 0.40, 120, W * 0.5, H * 0.5, W * 0.72);
+    gr.addColorStop(0, warmTint);
+    gr.addColorStop(1, edgeTint);
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, H);
+    const rng = createRng(40921);
+    for (let i = 0; i < 3800; i++) {
+      const a = 0.012 + rng() * 0.024;
+      g.fillStyle = rng() > 0.35
+        ? `rgba(48,38,24,${a.toFixed(3)})`
+        : `rgba(255,252,245,${(a * 1.4).toFixed(3)})`;
+      const s = 1 + rng() * 1.8;
+      g.fillRect(rng() * W, rng() * H, s, rng() > 0.85 ? s * 0.5 : s);
+    }
+    _ivoryCache.set(key, c);
+  }
+  ctx.drawImage(_ivoryCache.get(key), 0, 0);
+  if ((opts.grain ?? 0.03) > 0.005) {
+    drawFilmGrain(ctx, opts.t ?? 0, opts.grain ?? 0.03, W, H);
+  }
+}
+
+// Minimalist uppercase corner citation (ZERO black box, ZERO colored side stripe).
+// Never pass vendor/license tokens like PIXABAY or CC0 — keep credits in CREDITS.txt!
+export function drawCornerCitation(stage, text, opts = {}) {
+  const {
+    x = 96,
+    y = 900,
+    alpha = 1,
+    dark = false,
+    align = "left",
+    size = 13,
+    maxWidth = 1100,
+    color = null,
+    scrim = false,
+  } = opts;
+  if (!text || alpha <= 0.02) return;
+  const ctx = stage.ctx;
+  const col = color || (dark ? "rgba(245,242,235,0.62)" : "#6E6557");
+  if (scrim) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = `600 ${size}px ${FONT.mono}`;
+    if ("letterSpacing" in ctx) ctx.letterSpacing = _hasDevanagari(text) ? "0px" : "2px";
+    const tw = Math.min(maxWidth, ctx.measureText(String(text).toUpperCase()).width);
+    const padX = 56, padY = 26;
+    const cx = align === "right" ? x - tw * 0.5 : (align === "center" ? x : x + tw * 0.5);
+    const rx = Math.max(120, tw * 0.5 + padX);
+    const ry = Math.max(36, size * 0.6 + padY);
+    // Elliptical gradient reaching 0 alpha STRICTLY inside draw bounds (zero hard box clip!)
+    ctx.translate(cx, y);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.25, 0, 0, rx);
+    g.addColorStop(0, dark ? "rgba(10,12,16,0.56)" : "rgba(245,240,227,0.82)");
+    g.addColorStop(0.65, dark ? "rgba(10,12,16,0.28)" : "rgba(245,240,227,0.42)");
+    g.addColorStop(1, dark ? "rgba(10,12,16,0)" : "rgba(245,240,227,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  stage.drawText(String(text).toUpperCase(), x, y, {
+    size, weight: 600, family: FONT.mono, color: col, align,
+    baseline: "middle", alpha, maxWidth,
+    letterSpacing: _hasDevanagari(text) ? 0 : 2,
+    shadowBlur: dark ? 10 : 0, shadowColor: "rgba(0,0,0,0.65)",
+    decorative: true,
+  });
+}
+
+// Minimalist Zero-Box Lower Third (hairline vertical accent + crisp bare text — NO dark card box!).
+export function drawMinimalLowerThird(stage, name, roleTitle, progress, opts = {}) {
+  const {
+    x = 96,
+    y = 790,
+    accent = PAL.accentA,
+    dark = true,
+    kicker = null,
+    nameSize = 40,
+    roleSize = 21,
+    maxWidth = 760,
+    alpha = 1,
+    outP = 0,
+    scrim = true,
+  } = opts;
+  const pIn = eo(clamp(progress, 0, 1));
+  const pOut = eo(clamp(outP, 0, 1));
+  const vis = pIn * (1 - pOut);
+  if (vis <= 0.01 || alpha <= 0.02 || !name) return;
+
+  const ctx = stage.ctx;
+  const totalH = (kicker ? 22 : 0) + nameSize + (roleTitle ? roleSize + 10 : 0);
+  const slideX = lerp(-18, 0, pIn) + lerp(0, -18, pOut);
+  const ta = alpha * vis;
+
+  if (scrim && dark) {
+    ctx.save();
+    ctx.globalAlpha = vis * alpha;
+    const g = ctx.createRadialGradient(x + 220, y + totalH * 0.5, 20, x + 220, y + totalH * 0.5, 420);
+    g.addColorStop(0, "rgba(8,10,14,0.58)");
+    g.addColorStop(1, "rgba(8,10,14,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, Math.max(0, y - 60), 900, Math.min(260, stage.H - y + 60));
+    ctx.restore();
+  }
+
+  // Razor-thin 2.5px vertical accent rule
+  ctx.save();
+  ctx.globalAlpha = ta;
+  ctx.fillStyle = accent;
+  ctx.fillRect(x + slideX, y + 2, 3, Math.max(2, (totalH - 2) * pIn));
+  ctx.restore();
+
+  let cy = y;
+  if (kicker) {
+    stage.drawText(_hasDevanagari(kicker) ? kicker : String(kicker).toUpperCase(), x + slideX + 18, cy, {
+      size: 13, weight: 700, family: FONT.mono, color: accent,
+      letterSpacing: _hasDevanagari(kicker) ? 0 : 2.2, baseline: "top",
+      maxWidth, alpha: ta, role: "lower_third_kicker",
+      shadowBlur: dark ? 10 : 0, shadowColor: "rgba(0,0,0,0.65)",
+    });
+    cy += 22;
+  }
+  stage.drawText(String(name), x + slideX + 18, cy, {
+    size: nameSize, weight: 700, family: FONT.display,
+    color: dark ? "#F5F2EB" : "#141820", baseline: "top",
+    maxWidth, letterSpacing: 0, alpha: ta, role: "lower_third_name",
+    shadowBlur: dark ? 16 : 0, shadowColor: "rgba(0,0,0,0.72)",
+  });
+  cy += nameSize + 6;
+  if (roleTitle) {
+    stage.drawText(String(roleTitle), x + slideX + 18, cy, {
+      size: roleSize, weight: 500, family: FONT.sans,
+      color: dark ? "rgba(245,242,235,0.84)" : "#4D4538", baseline: "top",
+      maxWidth, letterSpacing: 0, alpha: ta, role: "lower_third_role",
+      shadowBlur: dark ? 12 : 0, shadowColor: "rgba(0,0,0,0.68)",
+    });
+  }
+}
+
+// Dhruv Rathee / Nitish Rajput Hero Title — FULL-BLEED MEDIA FIRST, Zero Box-UI!
+// Pass `opts.videoId` or `opts.bgImg` (90% of real scenes!). Plain matte `#121417` is strictly
+// reserved for rare silence/chapter-break cards (`opts.silenceCard: true` or no media passed).
+export function drawBareTitle(ctx, stage, kicker, headline, progress, opts = {}) {
+  const W = stage.W ?? 1920, H = stage.H ?? 1080;
+  const {
+    dark = true,
+    accent = PAL.accentA,
+    sub = "",
+    t = 0,
+    start = 0,
+    bgImg = null,
+    videoId = null,
+    subjectBox = null,
+    headlineSize = 132,
+    kickerColor = null,
+    align = "center",
+    y = H * 0.46,
+    citation = "",
+    zoomStart = 1.03,
+    zoomEnd = 1.11,
+    silenceCard = false,
+  } = opts;
+  const p = clamp(progress, 0, 1);
+  const enter = eo(clamp(p / 0.35, 0, 1));
+  const z = lerp(zoomStart, zoomEnd, p);
+
+  let drewMedia = false;
+  if (videoId && !silenceCard) {
+    const filter = dark
+      ? "brightness(0.46) contrast(1.16) saturate(0.76)"
+      : "brightness(1.06) saturate(0.28) opacity(0.20)";
+    if (!dark) drawIvoryBackdrop(ctx, { W, H, t, grain: 0.025 });
+    drewMedia = Boolean(drawVideoCover(ctx, videoId, t, start, 0, 0, W, H, { zoom: z, filter, subjectBox }));
+  } else if (bgImg && !silenceCard) {
+    const filter = dark
+      ? "grayscale(0.45) brightness(0.44) contrast(1.16)"
+      : "grayscale(0.85) brightness(1.08) contrast(0.92) opacity(0.18)";
+    if (!dark) drawIvoryBackdrop(ctx, { W, H, t, grain: 0.025 });
+    drawCover(ctx, bgImg, 0, 0, W, H, { zoom: z, filter, subjectBox });
+    drewMedia = true;
+  }
+  if (!drewMedia) {
+    if (dark) {
+      const bg = ctx.createRadialGradient(W * 0.50, H * 0.44, 60, W * 0.50, H * 0.50, W * 0.68);
+      bg.addColorStop(0, "#1C1E22");
+      bg.addColorStop(0.55, "#121417");
+      bg.addColorStop(1, "#0B0C0E");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+      const leak = ctx.createRadialGradient(W * 0.22, H * 0.16, 10, W * 0.22, H * 0.16, W * 0.52);
+      leak.addColorStop(0, withAlpha(PAL.accentB, 0.09));
+      leak.addColorStop(0.6, withAlpha(accent, 0.03));
+      leak.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.save(); ctx.globalCompositeOperation = "screen"; ctx.fillStyle = leak; ctx.fillRect(0, 0, W, H); ctx.restore();
+    } else if (!videoId && !bgImg) {
+      drawIvoryBackdrop(ctx, { W, H, t, grain: 0.032 });
+    } else if (silenceCard) {
+      drawIvoryBackdrop(ctx, { W, H, t, grain: 0.032 });
+    }
+  }
+
+  // Atmospheric vignette + subtle center scrim for guaranteed phone legibility
+  if (dark) {
+    const vg = ctx.createRadialGradient(W * 0.5, H * 0.48, W * 0.14, W * 0.5, H * 0.5, W * 0.76);
+    vg.addColorStop(0, "rgba(0,0,0,0.34)");
+    vg.addColorStop(0.65, "rgba(0,0,0,0.48)");
+    vg.addColorStop(1, "rgba(0,0,0,0.72)");
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+    drawFilmGrain(ctx, t, 0.05, W, H);
+  }
+
+  const tx = align === "left" ? 116 : (align === "right" ? W - 116 : W * 0.5);
+  const driftY = lerp(18, 0, enter);
+  const fade = enter;
+
+  if (kicker) {
+    stage.drawText(_hasDevanagari(kicker) ? kicker : String(kicker).toUpperCase(), tx, y - headlineSize * 0.86 + driftY, {
+      size: 18, weight: 700, family: FONT.mono,
+      color: kickerColor || (dark ? PAL.accentAGlow : accent),
+      align, baseline: "middle", alpha: fade,
+      letterSpacing: _hasDevanagari(kicker) ? 0 : 5.5,
+      maxWidth: W - 260,
+      shadowBlur: dark ? 14 : 0, shadowColor: "rgba(0,0,0,0.65)",
+      role: "kicker",
+    });
+  }
+  if (headline) {
+    stage.drawText(String(headline), tx, y + driftY, {
+      size: headlineSize, weight: 700, family: FONT.display,
+      color: dark ? "#F5F2EB" : "#141820",
+      align, baseline: "middle", alpha: fade,
+      letterSpacing: _hasDevanagari(headline) ? 0 : 2.5,
+      maxWidth: W - 220,
+      shadowBlur: dark ? 42 : 0, shadowColor: "rgba(0,0,0,0.58)",
+      role: "title",
+    });
+  }
+
+  // Razor-thin hairline accent rule
+  const ruleW = 128 * enter;
+  const rx = align === "left" ? tx : (align === "right" ? tx - ruleW : tx - ruleW * 0.5);
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = accent;
+  ctx.fillRect(rx, y + headlineSize * 0.62 + driftY, ruleW, 2.5);
+  ctx.restore();
+
+  if (sub) {
+    stage.drawText(String(sub), tx, y + headlineSize * 0.62 + 52 + driftY, {
+      size: 32, weight: 400, style: _hasDevanagari(sub) ? "normal" : "italic",
+      family: _hasDevanagari(sub) ? FONT.sans : FONT.serif,
+      color: dark ? "rgba(245,242,235,0.82)" : "#4A4336",
+      align, baseline: "middle", alpha: fade * smoothstep(0.18, 0.72, p),
+      maxWidth: W - 300,
+      shadowBlur: dark ? 18 : 0, shadowColor: "rgba(0,0,0,0.62)",
+      role: "subtitle_line",
+    });
+  }
+  if (citation) drawCornerCitation(stage, citation, { x: 96, y: 896, dark, alpha: fade, scrim: dark });
+}
+
+// Flat 2D print-style bar chart (The Economist / Financial Times — replaces 3D drawIsoBar clip-art!).
+// bars: [{ label, value, display?, color? }]
+export function drawFlatBarChart(stage, rect, bars, progress, opts = {}) {
+  globalThis.__studioTrace?.("chart");
+  const list = bars || [];
+  if (!list.length) return;
+  const {
+    orientation = "horizontal", // "horizontal" | "vertical"
+    dark = false,
+    maxValue = null,
+    unitPrefix = "",
+    unitSuffix = "",
+    title = "",
+    ratioBadge = "",
+    ratioSub = "",
+    valueColor = null,
+  } = opts;
+  const ctx = stage.ctx;
+  const p = eo(clamp(progress, 0, 1));
+  const ink = dark ? "#F5F2EB" : "#141820";
+  const muted = dark ? "rgba(245,242,235,0.65)" : "#574F43";
+  const rule = dark ? "rgba(255,255,255,0.22)" : "rgba(20,24,32,0.32)";
+  const hiVal = maxValue ?? Math.max(...list.map((b) => Math.abs(Number(b.value) || 0)), 1);
+
+  let topY = rect.y;
+  if (title) {
+    stage.drawText(String(title).toUpperCase(), rect.x, topY, {
+      size: 13, weight: 700, family: FONT.mono, color: muted,
+      baseline: "top", letterSpacing: _hasDevanagari(title) ? 0 : 2,
+    });
+    topY += 28;
+  }
+  if (ratioBadge) {
+    stage.drawText(String(ratioBadge), rect.x, topY, {
+      size: 68, weight: 700, family: FONT.display, color: ink, baseline: "top",
+    });
+    topY += 74;
+    if (ratioSub) {
+      stage.drawText(String(ratioSub), rect.x, topY, {
+        size: 15, style: _hasDevanagari(ratioSub) ? "normal" : "italic",
+        family: _hasDevanagari(ratioSub) ? FONT.sans : FONT.serif, color: muted, baseline: "top",
+      });
+      topY += 32;
+    }
+    topY += 12;
+  }
+
+  const areaH = Math.max(80, rect.y + rect.h - topY);
+  if (orientation === "vertical") {
+    const gap = Math.max(20, Math.min(54, rect.w * 0.08));
+    const bw = Math.max(24, (rect.w - gap * (list.length - 1)) / list.length);
+    const baseLineY = topY + areaH - 42;
+    const maxBarH = Math.max(40, areaH - 96);
+    ctx.save();
+    ctx.strokeStyle = rule; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(rect.x, baseLineY); ctx.lineTo(rect.x + rect.w, baseLineY); ctx.stroke();
+    ctx.restore();
+    list.forEach((b, i) => {
+      const val = Math.max(0, Number(b.value) || 0);
+      const bh = Math.max(2, (val / hiVal) * maxBarH * p);
+      const bx = rect.x + i * (bw + gap);
+      const col = b.color || (i === 0 ? PAL.accentA : PAL.accentTeal);
+      ctx.save();
+      ctx.fillStyle = col;
+      ctx.fillRect(bx, baseLineY - bh, bw, bh);
+      ctx.restore();
+      const disp = b.display || `${unitPrefix}${val.toFixed(val % 1 ? 1 : 0)}${unitSuffix}`;
+      stage.drawText(disp, bx + bw * 0.5, baseLineY - bh - 12, {
+        size: 30, weight: 700, family: FONT.display, color: valueColor || col,
+        align: "center", baseline: "bottom", alpha: smoothstep(0.18, 0.72, p),
+      });
+      stage.drawText(String(b.label || "").toUpperCase(), bx + bw * 0.5, baseLineY + 14, {
+        size: 14, weight: 700, family: FONT.mono, color: ink,
+        align: "center", baseline: "top", letterSpacing: _hasDevanagari(b.label) ? 0 : 1.5,
+      });
+    });
+    return;
+  }
+
+  // Horizontal flat 2D print bars (razor-sharp on mobile!)
+  const slotH = areaH / list.length;
+  const barH = Math.min(38, Math.max(18, slotH * 0.42));
+  ctx.save();
+  ctx.strokeStyle = rule; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(rect.x, topY); ctx.lineTo(rect.x, topY + areaH - 6); ctx.stroke();
+  ctx.restore();
+  list.forEach((b, i) => {
+    const val = Math.max(0, Number(b.value) || 0);
+    const by = topY + i * slotH;
+    const col = b.color || (i === 0 ? PAL.accentA : PAL.accentTeal);
+    const lblText = String(b.label || "").toUpperCase();
+    const disp = b.display || `${unitPrefix}${val.toFixed(val % 1 ? 1 : 0)}${unitSuffix}`;
+    stage.drawText(lblText, rect.x + 2, by + 2, {
+      size: 13, weight: 700, family: FONT.mono, color: ink,
+      baseline: "top", letterSpacing: _hasDevanagari(lblText) ? 0 : 1.8,
+    });
+    const maxW = Math.max(40, rect.w - 110);
+    const bw = Math.max(3, (val / hiVal) * maxW * p);
+    ctx.save();
+    ctx.fillStyle = col;
+    ctx.fillRect(rect.x + 1, by + 24, bw, barH);
+    ctx.restore();
+    stage.drawText(disp, rect.x + bw + 14, by + 24 + barH * 0.5, {
+      size: 24, weight: 700, family: FONT.display, color: valueColor || col,
+      baseline: "middle", alpha: smoothstep(0.15, 0.72, p),
+    });
+  });
+}
+
+// ZERO-BOX Macro-Zoom Editorial Proof (NO fake browser bar, NO macOS dots, NO URL pill!).
+// Keeps real screenshot pixels crisp at foreground visibility -> 100% V2 `>= 6%` evidence compliant!
+export function drawEditorialProof(ctx, stage, img, t, start, end, cropRect, highlights, opts = {}) {
+  if (!img || !(img.width > 0 && img.height > 0)) return;
+  const W = stage.W ?? 1920, H = stage.H ?? 1080;
+  const {
+    dark = false,
+    sourceLabel = "PUBLIC RECORD",
+    kicker = "PRIMARY EVIDENCE",
+    paperColor = "#FCF9F1",
+    dimContext = true,
+    accent = PAL.accentA,
+  } = opts;
+  if (dark) {
+    const bgSrc = getBlurredImage(img, 10);
+    drawCover(ctx, bgSrc, 0, 0, W, H, { zoom: 1.05, filter: "brightness(0.24) grayscale(0.7)" });
+  } else {
+    drawIvoryBackdrop(ctx, { W, H, t, grain: 0.028 });
+  }
+
+  const p = prog(t, start, end);
+  const entry = eo(prog(t, start, start + 0.35));
+  const [rawSx, rawSy, rawSw, rawSh] = cropRect || [0, 0, img.width, img.height];
+  const sx = clamp(rawSx, 0, img.width - 1);
+  const sy = clamp(rawSy, 0, img.height - 1);
+  const sw = clamp(rawSw, 1, img.width - sx);
+  const sh = clamp(rawSh, 1, img.height - sy);
+
+  // Smooth macro push-in locked onto active highlight line (0.35s slight wide -> crisp close-up!)
+  const z = lerp(1.0, opts.maxZoom ?? 1.24, eo(clamp((t - start - 0.12) / Math.max(0.4, (end - start) * 0.65), 0, 1)));
+  const effW = sw / z, effH = sh / z;
+  let fx = sx + sw * 0.5, fy = sy + sh * 0.5;
+  const hlList = highlights || [];
+  let focusHl = null;
+  for (const hl of hlList) {
+    if (t >= (hl.t0 ?? start) - 0.25 && t <= (hl.t1 ?? end)) { focusHl = hl; break; }
+    if (t > (hl.t1 ?? end)) focusHl = hl;
+  }
+  if (focusHl) {
+    fx = lerp(fx, focusHl.x + focusHl.w * 0.5, 0.85 * entry);
+    fy = lerp(fy, focusHl.y + focusHl.h * 0.5, 0.85 * entry);
+  }
+  const ex = clamp(fx - effW * 0.5, sx, sx + sw - effW);
+  const ey = clamp(fy - effH * 0.5, sy, sy + sh - effH);
+
+  // Bare header above proof sheet
+  ctx.save();
+  ctx.fillStyle = accent;
+  ctx.fillRect(96, 56, 52, 4);
+  ctx.restore();
+  stage.drawText(String(kicker).toUpperCase(), 162, 58, {
+    size: 13, weight: 700, family: FONT.mono, color: dark ? "rgba(245,242,235,0.72)" : "#5C5447",
+    baseline: "middle", letterSpacing: 2.5, alpha: entry,
+  });
+
+  // Clean frameless paper excerpt card (thin left rule ONLY, soft drop shadow, ZERO browser chrome!)
+  const maxCw = 1660, maxCh = 690;
+  const cropRatio = Math.max(0.55, effW / Math.max(1, effH));
+  const cw = cropRatio >= maxCw / maxCh ? maxCw : Math.round(maxCh * cropRatio);
+  const ch = cropRatio >= maxCw / maxCh ? Math.round(maxCw / cropRatio) : maxCh;
+  const cx = W * 0.5 - cw * 0.5;
+  const cy = 112 + Math.round((710 - ch) * 0.5) + lerp(26, 0, entry);
+
+  ctx.save();
+  ctx.shadowColor = dark ? "rgba(0,0,0,0.62)" : "rgba(38,30,18,0.14)";
+  ctx.shadowBlur = 34;
+  ctx.shadowOffsetY = 16;
+  ctx.fillStyle = paperColor;
+  ctx.fillRect(cx, cy, cw, ch);
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cx, cy, cw, ch);
+  ctx.clip();
+  ctx.drawImage(img, ex, ey, effW, effH, cx, cy, cw, ch);
+
+  if (!dark) {
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "rgba(246, 239, 224, 0.85)";
+    ctx.globalAlpha = 0.28;
+    ctx.fillRect(cx, cy, cw, ch);
+    ctx.restore();
+  }
+
+  const activeHls = [];
+  for (const hl of hlList) {
+    const hp = eo(prog(t, hl.t0 ?? start, hl.t1 ?? (start + 0.7)));
+    if (hp <= 0.01) continue;
+    const hx = cx + ((hl.x - ex) / effW) * cw;
+    const hy = cy + ((hl.y - ey) / effH) * ch;
+    const hw = (hl.w / effW) * cw * hp;
+    const hh = (hl.h / effH) * ch;
+    if (hw > 8 && hh > 4 && hx < cx + cw && hx + hw > cx && hy < cy + ch && hy + hh > cy) {
+      globalThis.__studioTrace?.("proof", img);
+    }
+    activeHls.push({ hl, hx, hy, hw, hh });
+  }
+  if (dimContext && activeHls.length) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx, cy, cw, ch);
+    for (const { hx, hy, hw, hh } of activeHls) {
+      ctx.roundRect(hx - 6, hy - 3, hw + 12, hh + 6, 4);
+    }
+    ctx.fillStyle = dark ? "rgba(10,12,16,0.44)" : "rgba(245,240,227,0.52)";
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+  for (const { hl, hx, hy, hw, hh } of activeHls) {
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = hl.color || "rgba(255, 224, 72, 0.68)";
+    ctx.beginPath();
+    ctx.roundRect(hx, hy, hw, hh, Math.min(3, hh * 0.3));
+    ctx.fill();
+    ctx.restore();
+  }
+  // Soft inner paper edge fade when zoomed past top/bottom crop (prevents hard-sliced glyph halves!)
+  if (ey > sy + 2) {
+    const tf = ctx.createLinearGradient(0, cy, 0, cy + 34);
+    tf.addColorStop(0, paperColor);
+    tf.addColorStop(1, withAlpha(paperColor, 0));
+    ctx.fillStyle = tf;
+    ctx.fillRect(cx, cy, cw, 34);
+  }
+  if (ey + effH < sy + sh - 2) {
+    const bf = ctx.createLinearGradient(0, cy + ch - 34, 0, cy + ch);
+    bf.addColorStop(0, withAlpha(paperColor, 0));
+    bf.addColorStop(1, paperColor);
+    ctx.fillStyle = bf;
+    ctx.fillRect(cx, cy + ch - 34, cw, 34);
+  }
+  ctx.restore();
+
+  // Thin 3px editorial left margin bar only (NO box border!)
+  ctx.save();
+  ctx.fillStyle = accent;
+  ctx.fillRect(cx, cy, 4, ch);
+  ctx.restore();
+
+  if (sourceLabel) {
+    drawCornerCitation(stage, sourceLabel, { x: 96, y: 896, dark, alpha: entry, scrim: dark });
+  }
+}
+
+// Style 4 Editorial Split Dossier (Warm Ivory Paper + B&W Portrait/Video + Zero-Box Proof Strip + Big Stats).
+// 100% V2 `screen_probe.mjs` compliant: keeps BOTH real `photoImg`/`videoId` AND macro `proofImg` crisp!
+export function drawSplitDossier(ctx, stage, photoImg, proofImg, t, start, end, opts = {}) {
+  const W = stage.W ?? 1920, H = stage.H ?? 1080;
+  const {
+    masthead = "HISTORICAL RECORD",
+    kicker = "PRIMARY EVIDENCE",
+    headline = "",
+    quote = "",
+    photoCaption = "",
+    sourceLabel = "",
+    accent = PAL.accentA,
+    subjectBox = null,
+    videoId = null,
+    proofCrop = null,
+    proofHighlights = [],
+    stats = [], // [{ value: "15–46M", label: "ESTIMATED DEATHS", color? }]
+    photoFilter = "grayscale(1) contrast(1.16) sepia(0.10)",
+  } = opts;
+  drawIvoryBackdrop(ctx, { W, H, t, grain: 0.03 });
+  const p = prog(t, start, end);
+  const entry = eo(prog(t, start, start + 0.38));
+
+  // Minimal masthead rule (NO dark top bar!)
+  ctx.save();
+  ctx.fillStyle = accent;
+  ctx.fillRect(96, 48, 72, 5);
+  ctx.strokeStyle = "rgba(24,27,33,0.16)";
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(96, 86.5); ctx.lineTo(W - 96, 86.5); ctx.stroke();
+  ctx.restore();
+  stage.drawText(String(masthead).toUpperCase(), 184, 51, {
+    size: 13, weight: 700, family: FONT.mono, color: "#5C5447",
+    baseline: "middle", letterSpacing: 2.6,
+  });
+
+  // Left Column: Crisp B&W Archival Photo (or Video) with Jev subjectBox face-safe framing
+  const lx = 96, ly = 128, lw = 640, lh = 700;
+  ctx.save();
+  ctx.globalAlpha = entry;
+  if (videoId) {
+    drawVideoCover(ctx, videoId, t, start, lx, ly, lw, lh, {
+      zoom: lerp(1.02, 1.09, p), filter: photoFilter, subjectBox,
+    });
+  } else if (photoImg && photoImg.width > 0) {
+    drawCover(ctx, photoImg, lx, ly, lw, lh, {
+      zoom: lerp(1.02, 1.09, p), filter: photoFilter, subjectBox,
+    });
+  }
+  ctx.strokeStyle = "rgba(24,27,33,0.22)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
+  ctx.restore();
+  if (photoCaption) {
+    stage.drawText(photoCaption, lx, ly + lh + 22, {
+      size: 14, style: _hasDevanagari(photoCaption) ? "normal" : "italic",
+      family: _hasDevanagari(photoCaption) ? FONT.sans : FONT.serif, color: "#5C5447",
+      baseline: "middle", maxWidth: lw, alpha: entry,
+    });
+  }
+
+  // Vertical 1px editorial rule divider
+  ctx.save();
+  ctx.strokeStyle = "rgba(24,27,33,0.16)";
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(790.5, 128); ctx.lineTo(790.5, 868); ctx.stroke();
+  ctx.restore();
+
+  // Right Column: Kicker -> Headline -> Accent Hairline -> Quote -> Macro Proof Strip -> Bare Stats
+  const rx = 846, rw = W - 96 - rx;
+  let ry = 148 + lerp(16, 0, entry);
+  if (kicker) {
+    stage.drawText(String(kicker).toUpperCase(), rx, ry, {
+      size: 14, weight: 700, family: FONT.mono, color: accent,
+      baseline: "top", letterSpacing: 2.6, maxWidth: rw, alpha: entry,
+    });
+    ry += 30;
+  }
+  if (headline) {
+    const hLines = String(headline).split("\n").slice(0, 2);
+    const hs = hLines.length > 1 ? 74 : 80;
+    hLines.forEach((ln) => {
+      stage.drawText(ln, rx, ry, {
+        size: hs, weight: 700, family: FONT.display, color: "#141820",
+        baseline: "top", maxWidth: rw, alpha: entry,
+      });
+      ry += hs + 4;
+    });
+    ry += 12;
+  }
+  ctx.save();
+  ctx.fillStyle = accent;
+  ctx.fillRect(rx, ry, 92 * entry, 3);
+  ctx.restore();
+  ry += 26;
+
+  if (quote) {
+    ry += stage.drawParagraph(quote, rx, ry, rw, 34, {
+      size: 23, style: _hasDevanagari(quote) ? "normal" : "italic", weight: 400,
+      family: _hasDevanagari(quote) ? FONT.sans : FONT.serif, color: "#433E36",
+      alpha: entry,
+    });
+    ry += 18;
+  }
+
+  // Zero-Box Macro Proof Excerpt (keeps authentic screenshot pixels crisp & highlighted!)
+  if (proofImg && proofImg.width > 0) {
+    const ph = Math.min(220, Math.max(150, 686 - ry));
+    const [rawSx, rawSy, rawSw, rawSh] = proofCrop || [0, 0, proofImg.width, proofImg.height];
+    const sx = clamp(rawSx, 0, proofImg.width - 1);
+    const sy = clamp(rawSy, 0, proofImg.height - 1);
+    const sw = clamp(rawSw, 1, proofImg.width - sx);
+    const sh = clamp(rawSh, 1, proofImg.height - sy);
+
+    ctx.save();
+    ctx.shadowColor = "rgba(38,30,18,0.12)";
+    ctx.shadowBlur = 26;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = "#FCF9F1";
+    ctx.fillRect(rx, ry, rw, ph);
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(rx, ry, rw, ph); ctx.clip();
+    // Cover-fit horizontally so proof lines fill width cleanly without stretching
+    const targetH = Math.min(sh, sw * (ph / rw));
+    const focusY = proofHighlights?.length
+      ? clamp((proofHighlights[0].y + proofHighlights[0].h * 0.5) - targetH * 0.5, sy, sy + sh - targetH)
+      : sy + (sh - targetH) * 0.5;
+    ctx.drawImage(proofImg, sx, focusY, sw, targetH, rx, ry, rw, ph);
+    const scX = rw / Math.max(1, sw), scY = ph / Math.max(1, targetH);
+    for (const hl of proofHighlights || []) {
+      const hp = eo(prog(t, hl.t0 ?? start, hl.t1 ?? (start + 0.7)));
+      if (hp <= 0.01) continue;
+      globalThis.__studioTrace?.("proof", proofImg);
+      const hx = rx + (hl.x - sx) * scX;
+      const hy = ry + (hl.y - focusY) * scY;
+      const hw = hl.w * scX * hp;
+      const hh = hl.h * scY;
+      ctx.save();
+      ctx.globalCompositeOperation = "multiply";
+      ctx.fillStyle = hl.color || "rgba(255, 224, 72, 0.68)";
+      ctx.beginPath(); ctx.roundRect(hx, hy, Math.max(1, hw), Math.max(2, hh), 3); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.fillStyle = "#CFC5AD";
+    ctx.fillRect(rx, ry, 3, ph);
+    ry += ph + 28;
+  }
+
+  // Bare big stats strip (ZERO pills/boxes!)
+  if (stats && stats.length) {
+    const syLine = Math.max(ry, 704);
+    ctx.save();
+    ctx.strokeStyle = "rgba(24,27,33,0.16)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(rx, syLine); ctx.lineTo(W - 96, syLine); ctx.stroke();
+    ctx.restore();
+    const colW = rw / Math.min(3, stats.length);
+    stats.slice(0, 3).forEach((stItem, i) => {
+      const sxItem = rx + i * colW + (i > 0 ? 28 : 0);
+      if (i > 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(24,27,33,0.16)";
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(rx + i * colW, syLine + 24); ctx.lineTo(rx + i * colW, syLine + 132); ctx.stroke();
+        ctx.restore();
+      }
+      stage.drawText(String(stItem.value ?? ""), sxItem, syLine + 26, {
+        size: 70, weight: 700, family: FONT.display,
+        color: stItem.color || (i === 0 ? accent : "#141820"),
+        baseline: "top", maxWidth: colW - 36, alpha: entry,
+      });
+      if (stItem.label) {
+        stage.drawText(String(stItem.label).toUpperCase(), sxItem, syLine + 108, {
+          size: 13, weight: 700, family: FONT.mono, color: "#5C5447",
+          baseline: "top", letterSpacing: 1.8, maxWidth: colW - 36, alpha: entry,
+        });
+      }
+    });
+  }
+
+  if (sourceLabel) drawCornerCitation(stage, sourceLabel, { x: 96, y: 896, dark: false, alpha: entry });
 }
