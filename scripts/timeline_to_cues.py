@@ -37,10 +37,10 @@ CATALOG_PATH = os.path.join(SKILL_ROOT, "library", "catalog.json")
 MIX_BGM_SCRIPT = os.path.join(SKILL_ROOT, "scripts", "mix_real_audio.py")
 LIB_DB_SCRIPT = os.path.join(SKILL_ROOT, "scripts", "library_db.py")
 
-VOICE_AF = (
-    "highpass=f=75,equalizer=f=220:t=q:w=1.2:g=-1.5,"
-    "equalizer=f=3200:t=q:w=1.0:g=2.0,acompressor=threshold=-19dB:ratio=2.5:attack=10:release=120"
-)
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+from mix_real_audio import VOICE_AF, build_adaptive_voice_af  # noqa: E402 — single source of truth broadcast vocal chain
 
 ANCHOR_BY_HINT = (
     (("whoosh", "swoosh", "riser", "swell", "transition"), "peak", "whoosh"),
@@ -60,6 +60,19 @@ PASSTHROUGH_KEYS = (
 NO_VARY_ROLES = {"ambience", "coin", "chime", "data", "error", "vehicle"}
 PITCH_CYCLE = (0.0, 0.8, -0.8, 0.4, -0.5, 1.2, -1.1)
 GAIN_CYCLE = (0.0, -0.6, 0.5, -0.4, 0.6, -0.8, 0.3)
+# Measured spectral cleanup defaults (applied ONLY if the cue did not set explicit highpass/lowpass).
+# Keeps full 70-140 Hz cinematic punch while trimming <65 Hz phone-speaker mud & amb_wind_low 4-10 kHz hiss!
+SPECTRAL_GUARDS = {
+    "impact_1": {"highpass": 65},
+    "impact_2": {"highpass": 65},
+    "impact_3": {"highpass": 65},
+    "whoosh_1": {"highpass": 60},
+    "whoosh_3": {"highpass": 65},
+    "swoosh_1": {"highpass": 65},
+    "folder_drop": {"highpass": 65},
+    "marker_1": {"highpass": 70},
+    "amb_wind_low": {"lowpass": 1800},
+}
 SUMMARY_RE = re.compile(r"(AAC overshoot|final|loudness|LUFS|dBTP|peak|wrote|mix:|placed|voice-safe|duck|warning|error|resolved)", re.I)
 
 
@@ -202,6 +215,9 @@ def build_cue(hit: dict, cat_map: dict, repeat_counts: dict, auto_vary: bool, is
         if k in hit and hit[k] is not None:
             cue[k] = hit[k]
 
+    if sid in SPECTRAL_GUARDS:
+        for gk, gv in SPECTRAL_GUARDS[sid].items():
+            cue.setdefault(gk, gv)
     if is_ambient:
         cue.setdefault("role", "ambience")
         cue.setdefault("anchor", "start")
@@ -413,11 +429,12 @@ def main():
     if not voice_in or not os.path.exists(voice_in):
         raise SystemExit("Voiceover file not found (pass --voice or place audio in <project>/input/).")
 
-    # 1. Prep voice_stem.wav (named with 'voice' so real-sfx strictly keys ducking on speech!)
+    # 1. Prep voice_stem.wav with adaptive broadcast profiling (ANY voice -> crisp, warm, de-essed!)
     voice_stem = os.path.join(proj, "voice_stem.wav")
     if not (args.skip_stems and os.path.exists(voice_stem)):
+        v_af = build_adaptive_voice_af(voice_in) if plan.get("adaptive_mastering", True) else VOICE_AF
         subprocess.run(
-            ["ffmpeg", "-y", "-i", voice_in, "-af", VOICE_AF, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", voice_stem],
+            ["ffmpeg", "-y", "-i", voice_in, "-af", v_af, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", voice_stem],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
 

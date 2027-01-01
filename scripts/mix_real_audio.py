@@ -20,6 +20,126 @@ import numpy as np
 
 SR = 48000
 
+# Fallback broadcast vocal chain (SSOT — shared with scripts/timeline_to_cues.py).
+# Prefer build_adaptive_voice_af(voice_path) so ANY voice (male/female/TTS/noisy mic) gets sculpted cleanly!
+VOICE_AF = (
+    "highpass=f=75,equalizer=f=290:t=q:w=1.3:g=-2.6,"
+    "equalizer=f=1850:t=q:w=1.0:g=1.8,"
+    "deesser=i=0.62:m=0.55:f=0.45:s=o,"
+    "highshelf=f=6000:g=-1.8,"
+    "acompressor=threshold=-20dB:ratio=2.8:attack=12:release=140:makeup=1.5"
+)
+
+ENERGY_OFFSETS_DB = {
+    "hook": 1.5,
+    "climax": 2.0,
+    "tension": 0.8,
+    "body": 0.0,
+    "somber": -1.2,
+    "data": -2.2,
+    "outro": 0.5,
+}
+
+
+def measure_spectral_profile(audio: np.ndarray, sample_sec: float = 90.0) -> dict:
+    """Measure active RMS, quiet floor, and 5-band spectral balance on any stereo audio."""
+    if len(audio) < 1024:
+        return {"active_rms_db": -20.0, "floor_db": -64.0, "sub": 0.2, "body": 0.55, "mid": 0.20, "pres": 0.03, "sib": 0.008}
+    mono = audio.mean(axis=1)
+    # 50ms window RMS for active loudness & floor (robust to long quiet intros!)
+    win = max(256, int(0.050 * SR))
+    n_blk = len(mono) // win
+    frames = mono[: n_blk * win].reshape(n_blk, win)
+    f_rms = np.sqrt(np.mean(frames * frames, axis=1))
+    f_db = 20.0 * np.log10(np.maximum(1e-6, f_rms))
+    nz = f_db[f_db > -55.0]
+    if len(nz) >= 8:
+        active_thresh = max(-55.0, float(np.percentile(nz, 30)))
+        active_rms_db = float(np.median(nz[nz >= active_thresh]))
+    else:
+        active_rms_db = float(20.0 * math.log10(max(1e-6, float(np.sqrt(np.mean(mono * mono))))))
+    # Estimate true background noise floor strictly from non-speech quiet frames (>14 dB below active speech),
+    # so dense/continuous clean speech or studio recordings NEVER falsely trigger afftdn denoising!
+    quiet_gaps = f_db[(f_db > -78.0) & (f_db < active_rms_db - 14.0)]
+    floor_db = float(np.percentile(quiet_gaps, 20)) if len(quiet_gaps) >= 6 else -64.0
+
+    # FFT over highest-energy representative slice (up to sample_sec)
+    cap = min(len(mono), int(sample_sec * SR))
+    chunk = mono[:cap]
+    spec = np.abs(np.fft.rfft(chunk)) ** 2
+    fr = np.fft.rfftfreq(len(chunk), 1.0 / SR)
+    tot = float(spec.sum()) + 1e-12
+    share = lambda a, b: float(spec[(fr >= a) & (fr < b)].sum()) / tot
+    return {
+        "active_rms_db": round(active_rms_db, 2),
+        "floor_db": round(floor_db, 2),
+        "sub": round(share(0, 140), 4),
+        "body": round(share(140, 600), 4),
+        "mid": round(share(600, 3000), 4),
+        "pres": round(share(3000, 5000), 4),
+        "sib": round(share(5000, 8000), 4),
+    }
+
+
+def build_adaptive_voice_af(voice_path: str, return_profile: bool = False):
+    """Auto-profile ANY voiceover (deep male, bright female, TTS, noisy mic, studio condenser)
+    and build a broadcast-safe EQ + de-esser + conditional denoise + leveling chain."""
+    audio = load_stereo(voice_path, trim=90.0)
+    prof = measure_spectral_profile(audio)
+    filters = ["highpass=f=75"]
+    # Clean room noise ONLY when actual non-speech gaps have audible noise (> -48 dB and SNR < 40 dB)
+    if -48.0 < prof["floor_db"] < (prof["active_rms_db"] - 12.0):
+        filters.append("afftdn=nf=-25")
+    # Adaptive boxy mud trim at 290 Hz (scales smoothly with measured 140-600 Hz excess)
+    if prof["body"] > 0.62:
+        mud_cut = -min(3.8, 1.8 + (prof["body"] - 0.62) * 8.0)
+    elif prof["body"] < 0.45:
+        mud_cut = -0.4
+    else:
+        mud_cut = -1.6
+    filters.append(f"equalizer=f=290:t=q:w=1.3:g={mud_cut:.2f}")
+    # Adaptive speech presence at 1.85 kHz (pulls recessed voices cleanly in front of BGM)
+    if prof["mid"] < 0.22:
+        pres_boost = min(2.8, 1.4 + (0.22 - prof["mid"]) * 12.0)
+    else:
+        pres_boost = 0.8
+    filters.append(f"equalizer=f=1850:t=q:w=1.0:g={pres_boost:.2f}")
+    # Adaptive de-esser + silky 6 kHz taming (targets ~0.5-0.7% sibilance band on earphones!)
+    sib_excess = max(0.0, prof["sib"] - 0.005)
+    deess_i = min(0.82, max(0.35, 0.42 + sib_excess * 26.0))
+    filters.append(f"deesser=i={deess_i:.2f}:m=0.55:f=0.45:s=o")
+    if prof["sib"] > 0.008:
+        shelf_cut = -min(3.5, 1.0 + (prof["sib"] - 0.008) * 140.0)
+        filters.append(f"highshelf=f=6000:g={shelf_cut:.2f}")
+    # Gentle broadcast compression (ratio=2.0 keeps natural cinematic LRA dynamic swing!)
+    filters.append("acompressor=threshold=-18dB:ratio=2.0:attack=14:release=160:makeup=1.0")
+    af = ",".join(filters)
+    return (af, prof) if return_profile else af
+
+
+def build_adaptive_bgm_af(clip_path: str, start: float, tr: dict) -> tuple[str, float, dict]:
+    """Auto-profile any BGM track: normalize active loudness to -18 dBFS nominal bed
+    (eliminating 20+ dB jumps across tracks like bgm_drive vs bgm_finale!),
+    preserve a rich warm cinema sub-foundation (<140 Hz), and carve a wide 250-3000 Hz
+    vocal pocket so BGM gives Netflix chest-weight WITHOUT ever masking narrator speech!"""
+    sample = load_stereo(clip_path, start=start, trim=75.0)
+    prof = measure_spectral_profile(sample)
+    norm_db = max(-14.0, min(24.0, -18.0 - prof["active_rms_db"]))
+    lowpass = int(tr.get("lowpass", 8500))
+    pocket_dip = float(tr.get("pocket_dip_db", -4.5))
+    parts = [f"lowpass=f={lowpass}"]
+    if prof["sub"] < 0.25:
+        parts.append("lowshelf=f=120:g=5.5")
+    elif prof["sub"] < 0.50:
+        parts.append("lowshelf=f=120:g=3.0")
+    else:
+        parts.append("lowshelf=f=110:g=1.5")
+    # Wide vocal-pocket carve (keeps sub warm below 140 Hz while opening space for speech 300-3000 Hz!)
+    if abs(pocket_dip) > 0.05:
+        parts.append(f"equalizer=f=450:t=q:w=1.0:g={pocket_dip * 0.55:.1f}")
+        parts.append(f"equalizer=f=1750:t=q:w=0.9:g={pocket_dip:.1f}")
+    return ",".join(parts), norm_db, prof
+
 
 def load_stereo(path: str, start: float = 0.0, trim: float = None, af: str = None) -> np.ndarray:
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
@@ -79,7 +199,7 @@ def place(buf: np.ndarray, clip: np.ndarray, t_sec: float, gain: float = 1.0, ma
         buf[b0 : b0 + n] += clip[c0 : c0 + n] * np.float32(gain)
 
 
-def duck_env(voice: np.ndarray, total_n: int, duck_db: float = -10.0) -> np.ndarray:
+def duck_env(voice: np.ndarray, total_n: int, duck_db: float = -8.5) -> np.ndarray:
     env = np.ones(total_n, dtype=np.float32)
     vlen = min(len(voice), total_n)
     if vlen <= 0:
@@ -100,7 +220,8 @@ def duck_env(voice: np.ndarray, total_n: int, duck_db: float = -10.0) -> np.ndar
     sm = np.zeros_like(active)
     val = 0.0
     for i, a in enumerate(active):
-        val = val * 0.25 + a * 0.75 if a > val else val * 0.80 + a * 0.20
+        # Fast duck on speech entry (~25ms feel), slower organic swell release (~0.5-0.7s across gaps!)
+        val = val * 0.28 + a * 0.72 if a > val else val * 0.90 + a * 0.10
         sm[i] = val
     dg = np.float32(10.0 ** (duck_db / 20.0))
     env[:vlen] = np.interp(
@@ -325,10 +446,28 @@ def main():
         return cand if os.path.exists(cand) else os.path.join(skill_root, spec)
 
     plan = json.load(open(args.plan, "r", encoding="utf-8"))
-    voice_af = "highpass=f=75,equalizer=f=220:t=q:w=1.2:g=-1.5,equalizer=f=3200:t=q:w=1.0:g=2.0,acompressor=threshold=-19dB:ratio=2.5:attack=10:release=120"
-    voice = load_stereo(args.voice, trim=plan.get("duration"), af=None if args.bgm_only else voice_af)
+    adaptive_voice = bool(plan.get("adaptive_mastering", True))
+    if args.bgm_only:
+        voice = load_stereo(args.voice, trim=plan.get("duration"), af=None)
+        v_prof = measure_spectral_profile(voice)
+    elif adaptive_voice:
+        v_af, v_prof_raw = build_adaptive_voice_af(args.voice, return_profile=True)
+        voice = load_stereo(args.voice, trim=plan.get("duration"), af=v_af)
+        v_prof = measure_spectral_profile(voice)
+        print(f"ADAPTIVE VOICE: floor={v_prof_raw['floor_db']:.1f}dB body={v_prof_raw['body']*100:.0f}% mid={v_prof_raw['mid']*100:.0f}% sib={v_prof_raw['sib']*100:.2f}% -> af='{v_af}'")
+    else:
+        voice = load_stereo(args.voice, trim=plan.get("duration"), af=VOICE_AF)
+        v_prof = measure_spectral_profile(voice)
     dur = max(float(plan.get("duration", 0)), len(voice) / SR)
     total_n = int(dur * SR)
+
+    # Target BGM bed relative to actual processed voice stem (auto-balances ANY voice + ANY track!)
+    # Pre-duck offset of -4.5 dB paired with the wide -4.5 dB vocal pocket carve:
+    # gives warm cinema sub-foundation (<140 Hz) underneath crisp unobstructed voice,
+    # swelling organically during breathing pauses & act shifts!
+    bgm_rel_db = float(plan.get("bgm_under_voice_db", -4.5))
+    target_bed_rms_db = v_prof["active_rms_db"] + bgm_rel_db
+    auto_norm_bgm = bool(plan.get("auto_normalize_bgm", True))
 
     bgm = np.zeros((total_n, 2), dtype=np.float32)
     xfade = float(plan.get("crossfade", 2.2))
@@ -339,17 +478,35 @@ def main():
         sec_dur = s1 - s0
         if sec_dur <= 0.2:
             continue
-        # Load full remaining clip from offset so looping crossfades smoothly instead of hard-tiling!
-        clip = load_stereo(tpath, start=float(tr.get("offset", 0.0)), af=f"lowpass=f={int(tr.get('lowpass', 7200))}")
+        t_off = float(tr.get("offset", 0.0))
+        if auto_norm_bgm and not tr.get("raw_gain"):
+            bgm_af, norm_db, b_prof = build_adaptive_bgm_af(tpath, t_off, tr)
+            energy_key = str(tr.get("energy") or "").strip().lower()
+            energy_db = float(tr.get("energy_db", ENERGY_OFFSETS_DB.get(energy_key, 0.0)))
+            # Explicit gain in plan still scales relative to default 0.38 if author nudged it
+            user_trim_db = 20.0 * math.log10(max(0.05, float(tr.get("gain", 0.38)) / 0.38)) if "gain" in tr else 0.0
+            final_db = (target_bed_rms_db - (-18.0)) + norm_db + energy_db + user_trim_db
+            eff_gain = float(10.0 ** (max(-30.0, min(18.0, final_db)) / 20.0))
+            print(
+                f"ADAPTIVE BGM[{i}]: {os.path.basename(tpath)} raw={b_prof['active_rms_db']:.1f}dB "
+                f"sub={b_prof['sub']*100:.0f}% -> norm={norm_db:+.1f}dB energy={energy_db:+.1f}dB eff_gain={eff_gain:.3f}"
+            )
+        else:
+            pocket_dip = float(tr.get("pocket_dip_db", -3.0))
+            bgm_af = f"lowpass=f={int(tr.get('lowpass', 8500))}"
+            if abs(pocket_dip) > 0.05:
+                bgm_af += f",equalizer=f=1850:t=q:w=1.1:g={pocket_dip:.1f}"
+            eff_gain = float(tr.get("gain", 0.42))
+        clip = load_stereo(tpath, start=t_off, af=bgm_af)
         need = int(sec_dur * SR)
         clip = loop_with_crossfade(clip, need, xfade_sec=3.0)
-        fi = min(need // 2, int((xfade if i > 0 else 1.0) * SR))
+        fi = min(need // 2, int((xfade if i > 0 else 0.8) * SR))
         fo = min(need // 2, int((xfade if i < len(tracks) - 1 else 2.2) * SR))
         if fi > 1:
             clip[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)[:, None]
         if fo > 1:
             clip[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)[:, None]
-        place(bgm, clip, s0, gain=float(tr.get("gain", 0.42)))
+        place(bgm, clip, s0, gain=eff_gain)
 
     n_drop = apply_dropouts(bgm, plan.get("dropouts") or [])
     n_bduck = apply_impact_bass_duck(bgm, plan.get("sfx_hits") or [], cat_sfx_meta)
@@ -360,7 +517,7 @@ def main():
         print(f"BGM STEM DONE: {args.out} ({os.path.getsize(args.out)/1024/1024:.1f} MB, dur={dur:.2f}s, dropouts={n_drop}, bass_ducks={n_bduck})")
         return
 
-    bgm *= duck_env(voice, total_n, duck_db=float(plan.get("duck_db", -10.0)))[:, None]
+    bgm *= duck_env(voice, total_n, duck_db=float(plan.get("duck_db", -8.5)))[:, None]
     master = bgm
     vc = min(len(voice), total_n)
     master[:vc] += voice[:vc] * np.float32(0.98)

@@ -182,7 +182,8 @@ def resolve_cue(c, cfg, index_by_path):
     return Path(f)
 
 
-DUCK_UNDER_VOICE = "threshold=0.04:ratio=4:attack=15:release=350:makeup=1"
+# Broadcast swell-friendly ducking: gentle ~-5..-7 dB under speech, smooth 650ms swell across 0.8s+ pauses.
+DUCK_UNDER_VOICE = "threshold=0.032:ratio=2.6:attack=25:release=650:makeup=1"
 
 
 def build_base(items, video, has_audio, dur, dst, work, match=True, duck_under=None):
@@ -1128,8 +1129,9 @@ def main():
     if base_list and keep:
         base_wav = Path(f"{stem}_base.wav")
         keeps_level = all(it.get("keep_level") for it in base_items)
+        duck_spec = sheet.get("duck_filter") or DUCK_UNDER_VOICE
         base_gain = build_base(base_items, video, has_audio, dur, base_wav, work, match=not keeps_level,
-                               duck_under=DUCK_UNDER_VOICE if (a.duck_music or sheet.get("duck_music")) else None)
+                               duck_under=duck_spec if (a.duck_music or sheet.get("duck_music")) else None)
         bk_ = (sheet.get("_draft") or {}).get("base_kind")
         how_ = {"unbaked": "the synthesized layer was subtracted from the render: its level and ducking are the "
                            "original's",

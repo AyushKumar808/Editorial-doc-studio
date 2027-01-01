@@ -317,20 +317,42 @@ def main():
 
     missing_sfx = []
     oof_sfx = []
+    def _mood_set(raw_mood) -> set[str]:
+        if isinstance(raw_mood, str):
+            return {raw_mood.strip().lower()} if raw_mood.strip() else set()
+        if isinstance(raw_mood, list):
+            return {str(m).strip().lower() for m in raw_mood if str(m).strip()}
+        return set()
+
+    def _mood_at_time(ts_val: float) -> set[str]:
+        for sh in shots:
+            t0 = float(sh.get("t", st))
+            t1 = float(sh.get("end", t0))
+            if t0 - 0.15 <= ts_val <= t1 + 0.15:
+                m = _mood_set(sh.get("mood"))
+                if m:
+                    return m
+        # Fallback to nearest shot with mood metadata
+        best_m, best_d = set(), 9999.0
+        for sh in shots:
+            m = _mood_set(sh.get("mood"))
+            if not m:
+                continue
+            mid = 0.5 * (float(sh.get("t", st)) + float(sh.get("end", st)))
+            d = abs(mid - ts_val)
+            if d < best_d:
+                best_m, best_d = m, d
+        return best_m
+
     all_audio_entries = []
     for sh in shots:
-        raw_mood = sh.get("mood")
-        if isinstance(raw_mood, str):
-            shot_moods = {raw_mood.strip().lower()} if raw_mood.strip() else set()
-        elif isinstance(raw_mood, list):
-            shot_moods = {str(m).strip().lower() for m in raw_mood if str(m).strip()}
-        else:
-            shot_moods = set()
+        shot_moods = _mood_set(sh.get("mood"))
         sh_t = float(sh.get("t", st))
         for s in sh.get("sfx") or []:
             all_audio_entries.append((float(s.get("t", sh_t)), s, shot_moods, sh_t))
     for s in bridge_sfx + ambient:
-        all_audio_entries.append((float(s.get("t", st)), s, set(), float(s.get("t", st))))
+        ts_val = float(s.get("t", st))
+        all_audio_entries.append((ts_val, s, _mood_at_time(ts_val), ts_val))
 
     for ts, s, shot_moods, sh_t in all_audio_entries:
         if ts < st - 2.0 or ts > en + 2.0:
