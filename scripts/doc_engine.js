@@ -572,7 +572,7 @@ function _panFromSubjectBox(img, opts, defaultX, defaultY) {
 
 export function drawCover(ctx, img, x, y, w, h, opts = {}) {
   const { zoom = 1.0, filter = "none", alpha = 1, radius = 0 } = opts;
-  if (!img) return;
+  if (!img || !(img.width > 0 && img.height > 0)) return;
   const [panX, panY] = _panFromSubjectBox(img, opts, 0.5, 0.5);
   ctx.save();
   ctx.globalAlpha *= alpha;
@@ -642,7 +642,12 @@ export function drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect
   drawCover(ctx, bgSrc, 0, 0, W, H, { zoom: 1.0, filter: gradeFilter(bgGrade, "brightness(0.30) grayscale(0.45)") });
 
   const barH = 46, maxCw = 1580, maxImgH = 774;
-  const [sx, sy, sw, sh] = cropRect;
+  if (!img || !(img.width > 0 && img.height > 0)) return;
+  const [rawSx, rawSy, rawSw, rawSh] = cropRect || [0, 0, img.width, img.height];
+  const sx = clamp(rawSx, 0, img.width - 1);
+  const sy = clamp(rawSy, 0, img.height - 1);
+  const sw = clamp(rawSw, 1, img.width - sx);
+  const sh = clamp(rawSh, 1, img.height - sy);
   const cropRatio = Math.max(0.25, sw / Math.max(1, sh));
   const boxRatio = maxCw / maxImgH;
   const cw = cropRatio >= boxRatio ? maxCw : Math.round(maxImgH * cropRatio);
@@ -667,7 +672,31 @@ export function drawScreenshotSpotlight(ctx, stage, img, t, start, end, cropRect
 
   const imgAreaY = -ch * 0.5 + barH;
   const effW = sw / z, effH = sh / z;
-  const ex = sx + (sw - effW) * 0.5, ey = sy + (sh - effH) * 0.5;
+  // Anchor zoom smoothly toward the active highlight line (instead of always zooming dead-center!)
+  let focusX = sx + sw * 0.5;
+  let focusY = sy + sh * 0.5;
+  const hlList = highlights || [];
+  let focusHl = null;
+  let focusW = 0;
+  for (const hl of hlList) {
+    if (t >= (hl.t0 - 0.3) && t <= hl.t1) {
+      focusHl = hl;
+      focusW = eo(prog(t, hl.t0 - 0.3, hl.t1));
+      break;
+    }
+    if (t > hl.t1) {
+      focusHl = hl;
+      focusW = 1;
+    }
+  }
+  if (focusHl) {
+    const hcx = focusHl.x + focusHl.w * 0.5;
+    const hcy = focusHl.y + focusHl.h * 0.5;
+    focusX = lerp(focusX, hcx, focusW * 0.85);
+    focusY = lerp(focusY, hcy, focusW * 0.85);
+  }
+  const ex = clamp(focusX - effW * 0.5, sx, sx + sw - effW);
+  const ey = clamp(focusY - effH * 0.5, sy, sy + sh - effH);
   ctx.drawImage(img, ex, ey, effW, effH, -cw * 0.5, imgAreaY, cw, imgAreaH);
 
   // Off-white printed-document wash softens harsh #FFFFFF webpage glare while keeping ink crisp
@@ -945,26 +974,35 @@ export function drawDocSubtitle(stage, t, cues, opts = {}) {
   lines.forEach((ln, li) => {
     const words = ln.split(/\s+/).filter(Boolean);
     const ly = cy + lift + (li - (lines.length - 1) * 0.5) * effLineH;
+    // Measure each word using its ACTUAL rendered weight (700 active / 600 rest) so bold never touches next word!
     ctx.font = `600 ${effSize.toFixed(1)}px ${family}`;
     const spaceW = ctx.measureText(" ").width;
-    const widths = words.map((wd) => ctx.measureText(wd).width);
-    const totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, words.length - 1);
+    const widths = words.map((wd, wi) => {
+      const isAct = (wordCursor + wi) === activeIdx;
+      ctx.font = `${isAct ? 700 : 600} ${effSize.toFixed(1)}px ${family}`;
+      return ctx.measureText(wd).width;
+    });
+    const rawLineW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, words.length - 1);
+    const lineFit = rawLineW > maxW ? (maxW / rawLineW) : 1;
+    const renderSize = effSize * lineFit;
+    const renderSpaceW = spaceW * lineFit;
+    const totalW = rawLineW * lineFit;
     let wx = stage.W * 0.5 - totalW * 0.5;
     words.forEach((wd, wi) => {
       const idx = wordCursor++;
-      const ww = widths[wi];
+      const ww = widths[wi] * lineFit;
       const isAct = idx === activeIdx;
       const isSpoken = idx < activeIdx;
       if (isAct && highlightBg) {
         ctx.fillStyle = highlightBg;
         ctx.beginPath();
-        ctx.roundRect(wx - 5, ly - effSize * 0.56, ww + 10, effSize * 1.12, 5);
+        ctx.roundRect(wx - 5, ly - renderSize * 0.56, ww + 10, renderSize * 1.12, 5);
         ctx.fill();
       }
-      ctx.font = `${isAct ? 700 : 600} ${effSize.toFixed(1)}px ${family}`;
+      ctx.font = `${isAct ? 700 : 600} ${renderSize.toFixed(1)}px ${family}`;
       ctx.fillStyle = isAct ? highlightColor : (isSpoken ? spokenColor : upcomingColor);
       ctx.fillText(wd, wx, ly);
-      wx += ww + spaceW;
+      wx += ww + renderSpaceW;
     });
   });
   ctx.restore();
@@ -972,32 +1010,44 @@ export function drawDocSubtitle(stage, t, cues, opts = {}) {
 
 export function makeGeoProj(lonC, latC, scale, cx, cy) {
   const cl = Math.cos((latC * Math.PI) / 180);
-  return (lon, lat) => [cx + (lon - lonC) * scale * cl, cy - (lat - latC) * scale];
+  const fn = (lon, lat) => [cx + (lon - lonC) * scale * cl, cy - (lat - latC) * scale];
+  fn.lonC = lonC;
+  return fn;
 }
 
-function traceRings(ctx, rings, proj) {
+function traceRings(ctx, rings, proj, wrapLon = false) {
+  const lonC = wrapLon && typeof proj.lonC === "number" ? proj.lonC : null;
   ctx.beginPath();
   for (const r of rings) {
     if (!r.length) continue;
-    const [x0, y0] = proj(r[0][0], r[0][1]); ctx.moveTo(x0, y0);
-    for (let i = 1; i < r.length; i++) { const [x, y] = proj(r[i][0], r[i][1]); ctx.lineTo(x, y); }
+    let shift = 0;
+    if (lonC !== null) {
+      const refLon = r[0][0];
+      if (refLon - lonC > 180) shift = -360;
+      else if (refLon - lonC < -180) shift = 360;
+    }
+    const [x0, y0] = proj(r[0][0] + shift, r[0][1]); ctx.moveTo(x0, y0);
+    for (let i = 1; i < r.length; i++) { const [x, y] = proj(r[i][0] + shift, r[i][1]); ctx.lineTo(x, y); }
     ctx.closePath();
   }
 }
 
 export function drawWorldMap(ctx, geoData, proj, opts = {}) {
   globalThis.__studioTrace?.("map");
-  const { landFill = "#203647", landStroke = "rgba(255,255,255,0.12)", landAlpha = 0.72, highlight = {}, paperMode = false, graticule = true } = opts;
+  const { landFill = "#203647", landStroke = "rgba(255,255,255,0.12)", landAlpha = 0.72, highlight = {}, paperMode = false, graticule = true, wrapLon = false } = opts;
   ctx.save();
   if (graticule) {
     ctx.strokeStyle = paperMode ? "rgba(23,26,31,0.08)" : "rgba(180,210,228,0.06)"; ctx.lineWidth = 1;
-    for (let lon = -180; lon <= 180; lon += 10) { const [a, b] = proj(lon, -60), [c, d] = proj(lon, 80); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }
-    for (let lat = -60; lat <= 80; lat += 10) { const [a, b] = proj(-180, lat), [c, d] = proj(180, lat); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }
+    const gLonC = wrapLon && typeof proj.lonC === "number" ? proj.lonC : 0;
+    const gStart = wrapLon ? Math.floor((gLonC - 180) / 10) * 10 : -180;
+    const gEnd = wrapLon ? Math.ceil((gLonC + 180) / 10) * 10 : 180;
+    for (let lon = gStart; lon <= gEnd; lon += 10) { const [a, b] = proj(lon, -60), [c, d] = proj(lon, 80); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }
+    for (let lat = -60; lat <= 80; lat += 10) { const [a, b] = proj(gStart, lat), [c, d] = proj(gEnd, lat); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }
   }
   for (const [iso, polys] of Object.entries(geoData.countries || {})) {
     if (iso === "IND" || iso === "CHN") continue;
     const h = highlight[iso];
-    traceRings(ctx, polys, proj);
+    traceRings(ctx, polys, proj, wrapLon);
     ctx.globalAlpha = h ? (h.alpha ?? 1) : landAlpha;
     ctx.fillStyle = h ? h.fill : landFill; ctx.fill();
     ctx.strokeStyle = h?.stroke || landStroke; ctx.lineWidth = h ? 1.8 : 0.9; ctx.stroke();
@@ -1008,7 +1058,7 @@ export function drawWorldMap(ctx, geoData, proj, opts = {}) {
     const hasLegacy = legAlpha !== undefined || legFill !== undefined;
     const a = h ? (h.alpha ?? 1) : (legAlpha !== undefined ? legAlpha : (hasLegacy ? 0.9 : landAlpha));
     if (a <= 0) return;
-    traceRings(ctx, polys, proj);
+    traceRings(ctx, polys, proj, wrapLon);
     ctx.globalAlpha = a;
     if (h) {
       ctx.fillStyle = h.fill;
@@ -1787,11 +1837,13 @@ export function drawCutoutParallax(ctx, stage, bgImg, cutoutImg, opts = {}) {
 }
 
 // Deterministic frame-sequence video drawer for short 2-4s Polaroid / split-screen clips
-// (pre-extracted via `fetch_licensed_video.py --extract-frames` into assets/_frames/<id>/0001.jpg).
+// (pre-extracted via `fetch_licensed_video.py --extract-frames` or live streamed by render_native/render_parallel).
 export function drawVideoCover(ctx, frames, t, shotStart, x, y, w, h, opts = {}) {
   let img = null;
+  let meta = null;
   if (typeof frames === "string") {
     img = globalThis.__STUDIO_VIDEO_FRAMES__?.[frames] || null;
+    meta = globalThis.__STUDIO_VIDEO_META__?.[frames] || null;
   } else if (Array.isArray(frames)) {
     if (frames.length === 0) return null;
     const fps = opts.fps ?? 24;
@@ -1801,8 +1853,10 @@ export function drawVideoCover(ctx, frames, t, shotStart, x, y, w, h, opts = {})
   } else {
     img = frames;
   }
-  if (!img) return null;
-  const vintage = !!opts.vintageFrame;
+  if (!img || !(img.width > 0 && img.height > 0)) return null;
+  const vintage = opts.vintageFrame !== undefined
+    ? Boolean(opts.vintageFrame)
+    : ((opts.framing || meta?.framing) === "vintage_frame");
   if (vintage) {
     ctx.save();
     const pad = opts.pad ?? 14;
@@ -1815,10 +1869,12 @@ export function drawVideoCover(ctx, frames, t, shotStart, x, y, w, h, opts = {})
   }
   drawCover(ctx, img, x, y, w, h, {
     zoom: opts.zoom ?? 1,
-    panX: opts.panX ?? 0,
-    panY: opts.panY ?? 0,
+    panX: opts.panX ?? 0.5,
+    panY: opts.panY ?? 0.5,
+    subjectBox: opts.subjectBox,
+    headBias: opts.headBias,
     radius: opts.radius ?? 0,
-    filter: opts.filter || "",
+    filter: opts.filter || "none",
   });
   return img;
 }
@@ -1828,30 +1884,92 @@ export function drawVideoCover(ctx, frames, t, shotStart, x, y, w, h, opts = {})
 // Continuous Multi-Stop Map Flight & Declassified Document Desk Card
 // =====================================================================
 
-// Deterministic 5-tap shutter blur ONLY inside [start, end] active slam/entry window.
-// Settled frames draw ONCE at full sharpness and zero extra CPU cost!
+// Shared scratch canvases for true uniform-exposure additive shutter accumulation (zero 68% ghosting!).
+let _mbAccumCvs = null;
+let _mbTapCvs = null;
+let _mbDepth = 0;
+function _ensureShutterBuffers(w, h) {
+  if (!_mbAccumCvs || _mbAccumCvs.width !== w || _mbAccumCvs.height !== h) {
+    _mbAccumCvs = document.createElement("canvas");
+    _mbAccumCvs.width = w; _mbAccumCvs.height = h;
+    _mbTapCvs = document.createElement("canvas");
+    _mbTapCvs.width = w; _mbTapCvs.height = h;
+  }
+  return [_mbAccumCvs, _mbTapCvs];
+}
+
+// Deterministic N-tap shutter blur ONLY inside [start, end] active slam/entry window.
+// Uses additive premultiplied accumulation (`globalAlpha = 1/taps`, `"lighter"`) so opaque
+// moving objects stay 100% solid with zero background bleed-through or asymmetric bias!
+// Works identically for BOTH 1-arg `drawFn(t)` (closing over `st`/`ctx`) and 2-arg `drawFn(t, c)`.
+// Settled frames draw ONCE at full sharpness and zero extra CPU cost.
 export function withMotionBlur(ctx, t, start, end, drawFn, opts = {}) {
-  if (t < start || t > end) {
-    drawFn(t);
+  if (t < start || t > end || _mbDepth > 0 || typeof document === "undefined") {
+    drawFn(t, ctx);
     return;
   }
   const taps = Math.max(3, opts.taps ?? 5);
   const shutter = opts.shutter ?? 0.022;
+  const cw = ctx.canvas?.width || 1920;
+  const ch = ctx.canvas?.height || 1080;
+  const [accCvs, bgCvs] = _ensureShutterBuffers(cw, ch);
+  const accCtx = accCvs.getContext("2d");
+  const bgCtx = bgCvs.getContext("2d");
+  const origTransform = ctx.getTransform();
   const baseAlpha = ctx.globalAlpha;
-  const stepAlpha = 1 / taps;
-  ctx.save();
+
+  // Snapshot existing background frame so only the moving drawFn payload gets shutter-accumulated
+  bgCtx.save();
+  bgCtx.setTransform(1, 0, 0, 1, 0, 0);
+  bgCtx.globalAlpha = 1;
+  bgCtx.globalCompositeOperation = "source-over";
+  bgCtx.clearRect(0, 0, cw, ch);
+  bgCtx.drawImage(ctx.canvas, 0, 0);
+  bgCtx.restore();
+
+  accCtx.save();
+  accCtx.setTransform(1, 0, 0, 1, 0, 0);
+  accCtx.clearRect(0, 0, cw, ch);
+  accCtx.globalCompositeOperation = "lighter";
+  accCtx.globalAlpha = 1 / taps;
+
+  _mbDepth++;
   try {
     for (let i = 0; i < taps; i++) {
       const off = ((i / (taps - 1)) - 0.5) * shutter;
-      ctx.globalAlpha = baseAlpha * (i === Math.floor(taps / 2) ? Math.min(1, stepAlpha * 1.6) : stepAlpha * 0.85);
-      drawFn(clamp(t + off, start, end));
+      const sampleT = clamp(t + off, start, end);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.filter = "none";
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.setTransform(origTransform);
+      drawFn(sampleT, ctx);
+      ctx.restore();
+      accCtx.drawImage(ctx.canvas, 0, 0);
     }
   } finally {
+    _mbDepth--;
+    accCtx.restore();
+    // Always restore original background first, then composite the solid averaged motion pass ON TOP
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.filter = "none";
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(bgCvs, 0, 0);
+    ctx.globalAlpha = baseAlpha;
+    ctx.drawImage(accCvs, 0, 0);
     ctx.restore();
   }
 }
 
-// Directional whip-pan transition between drawA(ctx) and drawB(ctx) with smear taps.
+// Directional whip-pan transition between drawA(ctx) and drawB(ctx) with true solid shutter accumulation.
 export function drawWhipTransition(ctx, drawA, drawB, p, opts = {}) {
   const W = opts.W ?? 1920, H = opts.H ?? 1080;
   const dir = opts.dir || "left";
@@ -1859,25 +1977,59 @@ export function drawWhipTransition(ctx, drawA, drawB, p, opts = {}) {
   const vx = dir === "left" ? -1 : (dir === "right" ? 1 : 0);
   const vy = dir === "up" ? -1 : (dir === "down" ? 1 : 0);
   const speed = Math.sin(u * Math.PI);
-  const taps = speed > 0.12 ? (opts.taps ?? 4) : 1;
+  const taps = speed > 0.12 ? Math.max(2, opts.taps ?? 4) : 1;
   const smear = (opts.smear ?? 96) * speed;
-  for (let i = 0; i < taps; i++) {
-    const k = taps === 1 ? 0 : ((i / (taps - 1)) - 0.5);
-    const al = taps === 1 ? 1 : (1 / taps) * 1.15;
-    const dx = vx * (u * W + k * smear);
-    const dy = vy * (u * H + k * smear);
-    ctx.save();
-    ctx.globalAlpha *= clamp(al, 0, 1);
-    ctx.translate(dx, dy);
-    drawA(ctx);
-    ctx.restore();
 
-    ctx.save();
-    ctx.globalAlpha *= clamp(al, 0, 1);
-    ctx.translate(dx - vx * W, dy - vy * H);
-    drawB(ctx);
-    ctx.restore();
+  if (taps === 1 || typeof document === "undefined" || _mbDepth > 0) {
+    const dx = vx * u * W;
+    const dy = vy * u * H;
+    ctx.save(); ctx.translate(dx, dy); drawA(ctx); ctx.restore();
+    ctx.save(); ctx.translate(dx - vx * W, dy - vy * H); drawB(ctx); ctx.restore();
+    return;
   }
+
+  const cw = ctx.canvas?.width || W;
+  const ch = ctx.canvas?.height || H;
+  const [accCvs, tapCvs] = _ensureShutterBuffers(cw, ch);
+  const accCtx = accCvs.getContext("2d");
+  const tapCtx = tapCvs.getContext("2d");
+  const origTransform = ctx.getTransform();
+  const baseAlpha = ctx.globalAlpha;
+
+  accCtx.save();
+  accCtx.setTransform(1, 0, 0, 1, 0, 0);
+  accCtx.clearRect(0, 0, cw, ch);
+  accCtx.globalCompositeOperation = "lighter";
+  accCtx.globalAlpha = 1 / taps;
+
+  _mbDepth++;
+  try {
+    for (let i = 0; i < taps; i++) {
+      const k = ((i / (taps - 1)) - 0.5);
+      const dx = vx * (u * W + k * smear);
+      const dy = vy * (u * H + k * smear);
+      tapCtx.save();
+      tapCtx.setTransform(1, 0, 0, 1, 0, 0);
+      tapCtx.clearRect(0, 0, cw, ch);
+      tapCtx.globalAlpha = 1;
+      tapCtx.globalCompositeOperation = "source-over";
+      tapCtx.setTransform(origTransform);
+      tapCtx.save(); tapCtx.translate(dx, dy); drawA(tapCtx); tapCtx.restore();
+      tapCtx.save(); tapCtx.translate(dx - vx * W, dy - vy * H); drawB(tapCtx); tapCtx.restore();
+      tapCtx.restore();
+      accCtx.drawImage(tapCvs, 0, 0);
+    }
+  } finally {
+    _mbDepth--;
+    accCtx.restore();
+  }
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = baseAlpha;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.drawImage(accCvs, 0, 0);
+  ctx.restore();
 }
 
 // Camera dive match-cut: zooms into [focusX, focusY] on A while B resolves from behind.
@@ -1918,9 +2070,16 @@ export function drawContinuousMapShot(ctx, stage, geoData, stops, t, opts = {}) 
     const a = list[i], b = list[i + 1];
     if (t >= a.t && t <= b.t) {
       const u = eio(prog(t, a.t, b.t));
-      lon = lerp(a.lon, b.lon, u);
+      // Shortest-path anti-meridian wrap (e.g. Japan 139° -> US -77° crosses Pacific, not Europe!)
+      let dLon = b.lon - a.lon;
+      if (dLon > 180) dLon -= 360;
+      if (dLon < -180) dLon += 360;
+      lon = a.lon + dLon * u;
       lat = lerp(a.lat, b.lat, u);
-      sc = lerp(a.scale ?? 22, b.scale ?? 22, u);
+      // Logarithmic zoom interpolation gives smooth Google-Earth camera acceleration
+      const sa = Math.max(0.5, a.scale ?? 22);
+      const sb = Math.max(0.5, b.scale ?? 22);
+      sc = Math.exp(lerp(Math.log(sa), Math.log(sb), u));
       break;
     }
     if (t > b.t) {
@@ -1938,18 +2097,29 @@ export function drawContinuousMapShot(ctx, stage, geoData, stops, t, opts = {}) 
   drawPlate(ctx, opts.plate || "slate", W, H);
   drawWorldMap(ctx, geoData, proj, {
     landFill: opts.landFill || "#203647",
+    landStroke: opts.landStroke,
     landAlpha: opts.landAlpha ?? 0.82,
+    paperMode: Boolean(opts.paperMode),
+    wrapLon: opts.wrapLon !== false,
     highlight: hl,
     graticule: opts.graticule ?? true,
   });
+  const wrapCoord = (val) => {
+    let v = val;
+    while (v - lon > 180) v -= 360;
+    while (v - lon < -180) v += 360;
+    return v;
+  };
   for (const s of list) {
+    const sLon = opts.wrapLon !== false ? wrapCoord(s.lon) : s.lon;
     if (s.arcFrom && t >= s.t - 0.9) {
       const ap = eo(prog(t, s.t - 0.9, s.t + 0.2));
-      drawGeoArc(ctx, proj, s.arcFrom, [s.lon, s.lat], ap, { color: s.pinColor || PAL.goldBright, width: 4.5 });
+      const aLon = opts.wrapLon !== false ? wrapCoord(s.arcFrom[0]) : s.arcFrom[0];
+      drawGeoArc(ctx, proj, [aLon, s.arcFrom[1]], [sLon, s.lat], ap, { color: s.pinColor || PAL.goldBright, width: 4.5 });
     }
     if (s.label && t >= s.t - 0.25) {
       const alpha = smoothstep(s.t - 0.25, s.t + 0.2, t);
-      drawCityPin(stage, proj, s.lon, s.lat, s.label, {
+      drawCityPin(stage, proj, sLon, s.lat, s.label, {
         color: s.pinColor || PAL.goldBright,
         t, alpha, pulse: true, bg: "rgba(12,16,22,0.82)",
       });
@@ -1960,6 +2130,7 @@ export function drawContinuousMapShot(ctx, stage, geoData, stops, t, opts = {}) 
 
 // Investigative documentary desk card for declassified PDFs / memos / newspaper proof scans.
 export function drawDeclassifiedDoc(ctx, stage, img, t, start, end, cropRect, highlights, opts = {}) {
+  if (!img || !(img.width > 0 && img.height > 0)) return;
   const W = stage.W ?? 1920, H = stage.H ?? 1080;
   const {
     stamp = "OFFICIAL RECORD",
@@ -1973,7 +2144,11 @@ export function drawDeclassifiedDoc(ctx, stage, img, t, start, end, cropRect, hi
   drawCover(ctx, bgSrc, 0, 0, W, H, { zoom: 1.05, filter: gradeFilter("archival_history", "brightness(0.24) grayscale(0.65)") });
   const p = prog(t, start, end);
   const entry = eo(prog(t, start, start + 0.35));
-  const [sx, sy, sw, sh] = cropRect || [0, 0, img.width, img.height];
+  const [rawSx, rawSy, rawSw, rawSh] = cropRect || [0, 0, img.width, img.height];
+  const sx = clamp(rawSx, 0, img.width - 1);
+  const sy = clamp(rawSy, 0, img.height - 1);
+  const sw = clamp(rawSw, 1, img.width - sx);
+  const sh = clamp(rawSh, 1, img.height - sy);
   const ratio = Math.max(0.45, sw / Math.max(1, sh));
   const maxW = 1280, maxH = 740;
   const cw = ratio >= maxW / maxH ? maxW : Math.round(maxH * ratio);
@@ -1996,6 +2171,10 @@ export function drawDeclassifiedDoc(ctx, stage, img, t, start, end, cropRect, hi
   // Inner aged document sheet
   ctx.fillStyle = paper;
   ctx.fillRect(-cw * 0.5 - 12, -ch * 0.5 - 12, cw + 24, ch + 24);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-cw * 0.5, -ch * 0.5, cw, ch);
+  ctx.clip();
   ctx.drawImage(img, sx, sy, sw, sh, -cw * 0.5, -ch * 0.5, cw, ch);
 
   // Soft-yellow multiply highlighter sweeps mapped into cropRect coords
@@ -2028,6 +2207,7 @@ export function drawDeclassifiedDoc(ctx, stage, img, t, start, end, cropRect, hi
     ctx.fillStyle = "#111318";
     ctx.fillRect(rx + rb.w * scX * rev, ry, Math.max(0, rw), Math.max(2, rh));
   }
+  ctx.restore();
 
   // Masking tape strips at top corners
   ctx.fillStyle = "rgba(244,230,185,0.78)";

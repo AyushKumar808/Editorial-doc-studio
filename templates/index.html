@@ -63,7 +63,12 @@
     ctx.fillRect(0, 0, W, H);
     const [sx, sy] = impactShake(t, HIT_TIMES, 14);
     ctx.save();
-    ctx.translate(sx, sy);
+    if (sx !== 0 || sy !== 0) {
+      const shakeZoom = 1 + (Math.max(Math.abs(sx), Math.abs(sy)) * 2.2) / Math.min(W, H);
+      ctx.translate(W * 0.5 + sx, H * 0.5 + sy);
+      ctx.scale(shakeZoom, shakeZoom);
+      ctx.translate(-W * 0.5, -H * 0.5);
+    }
 
     // Dispatch active chapter (global t; final frame t === DURATION hits last chapter cleanly!)
     let activeCh = null;

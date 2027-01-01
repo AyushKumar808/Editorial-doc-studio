@@ -143,8 +143,8 @@ export function drawCh0(st, t, IMG) {
     return;
   }
   drawContinuousMapShot(ctx, st, GEO_DATA, [
-    { t: 6.5, lon: 78.9, lat: 22.8, scale: 18, iso: "IND", color: PAL.accentB, label: "INDIA" },
-    { t: 8.0, lon: 109.5, lat: 26.0, scale: 20, iso: "CHN", color: PAL.accentA, label: "CHINA", arcFrom: [77.2, 28.6] },
+    { t: 6.5, lon: 77.2, lat: 28.6, scale: 18, iso: "IND", color: PAL.accentB, label: "NEW DELHI" },
+    { t: 8.0, lon: 116.4, lat: 39.9, scale: 20, iso: "CHN", color: PAL.accentA, label: "BEIJING", arcFrom: [77.2, 28.6] },
   ], t);
   drawLineChart(st, { x: 120, y: 120, w: 420, h: 200 }, [{ name: "TEST", points: [[1960, 1], [2025, 19]], color: PAL.goldBright, width: 5 }], [1960, 2025], [0, 20], 1, { dark: true, xMin: 1960, xMax: 2025, yMin: 0, yMax: 22 });
 }

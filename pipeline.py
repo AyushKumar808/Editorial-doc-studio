@@ -356,7 +356,15 @@ class Build:
                 f for f in (self.p / "assets").iterdir()
                 if f.is_file() and f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".mp4")
             )
-        for sf in (SCRIPTS / "doc_engine.js", SCRIPTS / "render_native.mjs", SCRIPTS / "render_parallel.mjs"):
+        for sf in (
+            SCRIPTS / "doc_engine.js",
+            SCRIPTS / "render_native.mjs",
+            SCRIPTS / "render_parallel.mjs",
+            ROOT / "vendor" / "stage.js",
+            ROOT / "vendor" / "motion.js",
+            ROOT / "vendor" / "player.js",
+            ROOT / "assets" / "asia_geo.js",
+        ):
             if sf.is_file():
                 files.append(sf)
         if (ROOT / "vendor" / "fonts").is_dir():

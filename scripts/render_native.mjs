@@ -276,6 +276,7 @@ async function runSingleChunkWorker(opts) {
 
   // Zero-disk streaming FFmpeg RGBA frame decoder for VIDEO_ASSETS (kind: "video")
   const videoMeta = {};
+  globalThis.__STUDIO_VIDEO_META__ = {};
   for (const [id, relSrc] of Object.entries(VIDEO_ASSETS)) {
     const cleanRel = String(relSrc).replace(/^\.\//, "");
     const absVid = path.isAbsolute(cleanRel) ? cleanRel : path.resolve(projDir, cleanRel);
@@ -289,7 +290,16 @@ async function runSingleChunkWorker(opts) {
     const vw = Number(st0.width) || W;
     const vh = Number(st0.height) || H;
     const vdur = Math.max(0.05, Number(info.format?.duration) || 1.0);
-    videoMeta[id] = { absPath: absVid, width: vw, height: vh, dur: vdur };
+    let framing = vw >= 1280 ? "full_bleed" : "vintage_frame";
+    const recPath = absVid.replace(/\.[^.]+$/, ".receipt.json");
+    if (fs.existsSync(recPath)) {
+      try {
+        const rec = JSON.parse(fs.readFileSync(recPath, "utf-8"));
+        if (rec.framing === "full_bleed" || rec.framing === "vintage_frame") framing = rec.framing;
+      } catch {}
+    }
+    videoMeta[id] = { absPath: absVid, width: vw, height: vh, dur: vdur, framing };
+    globalThis.__STUDIO_VIDEO_META__[id] = { width: vw, height: vh, framing };
   }
   const activeVideoStreams = new Map();
   globalThis.__STUDIO_VIDEO_FRAMES__ = {};
@@ -360,14 +370,24 @@ async function runSingleChunkWorker(opts) {
         const rawOff = Math.max(0, t - Number(sh.t));
         const localT = rawOff >= vm.dur ? (rawOff % vm.dur) : rawOff;
         const frameBytes = vm.width * vm.height * 4;
-        const ffArgs = ["-v", "error", "-stream_loop", "-1", "-i", vm.absPath];
+        // Fast input seek (-ss before -i) + continuous loop avoids decoding from 0 on every chunk seam.
+        const ffArgs = ["-v", "error", "-stream_loop", "-1"];
         if (localT > 0.001) ffArgs.push("-ss", localT.toFixed(4));
-        ffArgs.push("-vf", `fps=${fps}`, "-f", "rawvideo", "-pix_fmt", "rgba", "-");
+        ffArgs.push("-i", vm.absPath, "-vf", `fps=${fps}`, "-f", "rawvideo", "-pix_fmt", "rgba", "-");
         const ff = spawn("ffmpeg", ffArgs, { stdio: ["ignore", "pipe", "pipe"] });
+        // Always drain stderr so FFmpeg warnings (>64KB) can NEVER deadlock the pipe!
+        let vErr = "";
+        ff.stderr.on("data", (d) => {
+          vErr += d.toString();
+          if (vErr.length > 2048) vErr = vErr.slice(-2048);
+        });
+        ff.on("error", (e) => {
+          vErr += ` ${e.message}`;
+        });
         const vCanvas = createCanvas(vm.width, vm.height);
         const vCtx = vCanvas.getContext("2d");
         const imgData = vCtx.createImageData(vm.width, vm.height);
-        st = { ff, shotKey, frameBytes, chunks: [], accLen: 0, ended: false, vCanvas, vCtx, imgData };
+        st = { ff, shotKey, frameBytes, chunks: [], accLen: 0, ended: false, vCanvas, vCtx, imgData, getErr: () => vErr };
         activeVideoStreams.set(id, st);
       }
       const rawBuf = await readNextRawFrame(st);
@@ -419,7 +439,13 @@ async function runSingleChunkWorker(opts) {
 
     const [sx, sy] = impactShake(t, HIT_TIMES, 14);
     ctx.save();
-    ctx.translate(sx, sy);
+    if (sx !== 0 || sy !== 0) {
+      // Subtle centered overscan prevents 14px black border flashes on zoom=1.0 shots during shakes
+      const shakeZoom = 1 + (Math.max(Math.abs(sx), Math.abs(sy)) * 2.2) / Math.min(W, H);
+      ctx.translate(W * 0.5 + sx, H * 0.5 + sy);
+      ctx.scale(shakeZoom, shakeZoom);
+      ctx.translate(-W * 0.5, -H * 0.5);
+    }
 
     let activeCh = null;
     for (let i = 0; i < CHAPTERS_REGISTRY.length; i++) {

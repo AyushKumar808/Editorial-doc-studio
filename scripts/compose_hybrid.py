@@ -24,6 +24,14 @@ GRADE_FILTERS = {
 }
 
 
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_FONT_FILE = SKILL_ROOT / "vendor" / "fonts" / "JetBrainsMono-Variable.ttf"
+
+
+def _ff_escape_path(path: Path) -> str:
+    return path.resolve().as_posix().replace(":", "\\:")
+
+
 def probe_video(path: Path) -> tuple[int, int, float]:
     raw = subprocess.check_output(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration", "-show_entries", "format=duration", "-of", "json", str(path)],
@@ -61,7 +69,8 @@ def build_filter_graph(
         draw_lbl = ""
         if archive_label:
             safe_lbl = archive_label.replace("\\", "").replace("'", "").replace(":", "\\:")
-            draw_lbl = f",drawtext=text='{safe_lbl}':x=(w-text_w)/2:y=96:fontsize=24:fontcolor=0xF3E6C8:box=1:boxcolor=0x111318@0.75:boxborderw=10"
+            font_opt = f"fontfile='{_ff_escape_path(DEFAULT_FONT_FILE)}':" if DEFAULT_FONT_FILE.is_file() else ""
+            draw_lbl = f",drawtext={font_opt}text='{safe_lbl}':x=(w-text_w)/2:y=96:fontsize=24:fontcolor=0xF3E6C8:box=1:boxcolor=0x111318@0.75:boxborderw=10"
         base = (
             f"[0:v]fps=24,split=2[bg_src][fg_src];"
             f"[bg_src]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,"

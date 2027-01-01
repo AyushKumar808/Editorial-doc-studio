@@ -814,3 +814,28 @@
 - **Verified & DO NOT:**
   - Verified with `py_compile`, `node --check`, `library_db.py rebuild-md`, `doctor.py`, `unittest discover -s tests`, `smoke_test_e2e.py`, and targeted P0 tests (`data_api`, `evilpixabay.com` block, `pixabay` recheck, uncredited PD video, project-local SFX full path + credits URL, `finalize` lock, `tool_hash` `.ttf`, Chrome `render_parallel.mjs` `.mp4` render).
   - **DO NOT** revert `host_matches()` to `.endswith("pixabay.com")`, **DO NOT** allow `finalize` on `READY_FOR_REVIEW` without explicit `--allow-unapproved`, **DO NOT** re-commit `vendor/real-sfx/{config.json,library_index.json}`, and **DO NOT** default `capture_pdf_proof.py --license` back to `"Public domain"`.
+
+
+---
+
+## 44. P1 Visual & Rendering Fixes (`drawVideoCover` Center Crop, True Shutter Blur, `words[]` Sync, Shake Overscan, FFmpeg `stderr` Drain, Map Log-Zoom/Wrap, Hash & `fontfile=`)
+
+- **Problem kya aa rhi thi:**
+  1. `drawVideoCover()` defaulted `panX`/`panY` to `0, 0` (top-left crop cutting right/bottom subjects) and ignored receipt `framing: "vintage_frame"` and `subjectBox`.
+  2. `withMotionBlur()` and `drawWhipTransition()` stacked low-alpha `source-over` passes (`~68%` total opacity -> visible background bleed-through and asymmetric smear).
+  3. `impactShake()` translated full-bleed `zoom: 1.0` frames over `#0D0F14` (exposing up to `14px` black border flashes).
+  4. `drawDocSubtitle()` measured words at `weight: 600` while rendering active words at `weight: 700` (spacing tightness/overlap), and `make_captions.py` stripped Whisper `words[]` timestamps (forcing length-weighted highlight guesswork).
+  5. `drawScreenshotSpotlight()` always zoomed toward `cropRect` center (risking clipping top/bottom target sentences); `drawDeclassifiedDoc()` lacked a null-image guard and sheet clip around highlights/redaction bars.
+  6. `drawContinuousMapShot()` used linear `lerp` scale (jerky zooms), lacked anti-meridian longitude wrapping, and did not forward `paperMode`/`landStroke`; `smoke_test_e2e.py` also mismatched `INDIA` centroid vs Delhi `arcFrom`.
+  7. `render_native.mjs` used slow output `-ss` after `-i` with `-stream_loop -1` and left `ff.stderr` piped without draining (>64KB warning deadlock risk).
+  8. `pipeline.py` `_visual_hash()` omitted `vendor/{stage,motion,player}.js` and `assets/asia_geo.js` (`--reuse-render` stale cache risk); `compose_hybrid.py` `drawtext` lacked `fontfile=`.
+- **Kya kiya:**
+  - **`scripts/doc_engine.js`:** Fixed `drawVideoCover()` default `panX`/`panY = 0.5`, forwarded `subjectBox`/`headBias`, auto-read `globalThis.__STUDIO_VIDEO_META__[id].framing`; upgraded `withMotionBlur()` (works seamlessly for BOTH 1-arg `drawFn(t)` closing over `st`/`ctx` and 2-arg `drawFn(t, c)`) and `drawWhipTransition()` to offscreen additive premultiplied accumulation (`globalAlpha = 1/taps`, `"lighter"`); fixed `drawDocSubtitle()` per-word actual-weight (`700`/`600`) measurement + line fit; added highlight-anchored zoom in `drawScreenshotSpotlight()` + safe `cropRect` bounds; added null guard & document clip in `drawDeclassifiedDoc()`; added shortest-path anti-meridian wrap + logarithmic zoom + `paperMode`/`landStroke` forwarding in `drawContinuousMapShot()`.
+  - **`scripts/make_captions.py`:** Preserved clamped `words[]` timestamps inside `captions.js` and emitted strict JSON objects (parsed natively by `studio/editorial.py` without regex fallback).
+  - **`scripts/render_native.mjs` & `templates/index.html`:** Drained `ff.stderr` asynchronously (2 KB tail cap), moved `-ss` before `-i` for fast input seek, populated `globalThis.__STUDIO_VIDEO_META__` from `.receipt.json`, and added automatic centered shake overscan (`~1.028×` max during active shakes; `1.0×` when idle).
+  - **`pipeline.py`, `scripts/compose_hybrid.py`, `scripts/smoke_test_e2e.py`:** Added `vendor/{stage,motion,player}.js` + `assets/asia_geo.js` to `_visual_hash()`; wired bundled `JetBrainsMono-Variable.ttf` (`fontfile=`) into `compose_hybrid.py` `drawtext`; aligned Delhi pin & `arcFrom` in `smoke_test_e2e.py`.
+- **Kyun kiya:**
+  - Directly removes visible render defects (crop cutoffs, 68% ghosting blur, shake edge flashes, subtitle touch/drift, off-target screenshot zoom, jerky/wrong-way map flight) and eliminates long-render FFmpeg deadlock and stale-cache risks without changing any V2 gate thresholds.
+- **Verified & DO NOT:**
+  - Verified: `py_compile`, `node --check`, `unittest discover -s tests`, `smoke_test_e2e.py`, `compose_hybrid.py` `vintage_frame` label render, FFmpeg `-stream_loop -1 -ss` check, and `p1_proof.jpg` (true Skia+Chrome pixel opacity test proving `alpha=1.0`, solid shutter blur, zero shake border pixels, center video crop, bottom-line spotlight zoom, anti-meridian wrap, and exact `words[]` karaoke sync).
+  - **DO NOT** revert `withMotionBlur()`/`drawWhipTransition()` to `source-over` low-alpha stacking, **DO NOT** remove `ff.stderr.on("data", ...)` drain in `render_native.mjs`, **DO NOT** revert `drawVideoCover()` `panX`/`panY` to `0`, and **DO NOT** remove `vendor/{stage,motion,player}.js` / `asia_geo.js` from `_visual_hash()`.
